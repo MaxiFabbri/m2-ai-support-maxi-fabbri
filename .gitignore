@@ -1,0 +1,15 @@
+# Entorno virtual
+.venv/
+venv/
+
+# Credenciales
+.env
+.env.*
+!.env.example
+
+# Archivos generados por Python
+__pycache__/
+*.py[cod]
+
+# Índice vectorial local
+data/chroma/
