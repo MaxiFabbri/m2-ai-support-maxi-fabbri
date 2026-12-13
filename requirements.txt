@@ -1,0 +1,5 @@
+tiktoken==0.14.0
+# Etapa posterior: embeddings e indexación.
+# openai==3.68.0
+# chromadb==1.5.9
+# python-dotenv==1.2.4

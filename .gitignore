@@ -13,3 +13,6 @@ __pycache__/
 
 # Índice vectorial local
 data/chroma/
+
+# Exportaciones de chunks generadas por la ingesta
+data/chunks/

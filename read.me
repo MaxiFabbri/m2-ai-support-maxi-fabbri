@@ -5,7 +5,8 @@ del curso AI Engineer de Henry.
 
 ## Estado
 
-Preparación del proyecto y del corpus documental.
+Etapa de aprendizaje: lectura del corpus y chunking. La generación de embeddings
+y la indexación están comentadas temporalmente para practicar con los parámetros.
 
 ## Corpus
 
@@ -14,3 +15,103 @@ Los documentos originales se encuentran en `data/corpus/`:
 - `hr_policies.md`
 - `it_manual.md`
 - `finance_processes.md`
+
+## Instalación
+
+Desde la raíz del proyecto, con el entorno virtual activado:
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+La única dependencia activa en esta etapa es `tiktoken` (tokens). Las dependencias
+de embeddings e indexación están comentadas en `requirements.txt`.
+El vocabulario de tiktoken se descarga y se guarda en caché en su primer uso.
+
+## 1. Revisar los chunks sin generar embeddings
+
+```powershell
+python -m ingest.ingest --strategy sections
+python -m ingest.ingest --strategy fixed --chunk-size 120 --overlap 30
+```
+
+El comando lee el corpus y exporta los chunks a `data/chunks/`. Siempre termina
+después de la exportación, sin necesitar `--dry-run`, claves ni una base vectorial.
+Cada línea del JSONL contiene un chunk completo,
+con su ID, texto y metadatos. Abrí ese archivo para revisar los cortes.
+
+### Estrategias
+
+- `sections`: un chunk por sección con contenido. Repite los encabezados
+  padres para conservar el contexto. Con el corpus original produce 18 chunks.
+- `fixed`: ventanas sobre cada documento completo. El tamaño y el solapamiento
+  se miden en tokens del codificador `cl100k_base`, no en caracteres ni palabras.
+  Con 120 tokens y 30 de solapamiento produce 24 chunks; con 150/30 produce 18.
+  Los valores iniciales son 120/30 y se pueden cambiar por comando.
+
+`--chunk-size` y `--overlap` se aplican solo a `fixed`. El tamaño debe ser
+positivo y el solapamiento debe cumplir `0 <= overlap < chunk-size`.
+La última ventana puede ser más corta. Si un corte divide un carácter Unicode,
+se ajusta al límite válido más cercano; el solapamiento puede variar ligeramente.
+Las secciones no se subdividen automáticamente. La comprobación del límite
+del modelo está comentada junto con la generación de embeddings.
+
+Cada chunk guarda `id`, `text`, `token_count` y el objeto `metadatos`.
+El conteo de tokens queda fuera de `metadatos`; para `fixed`, también quedan
+afuera `chunk_size` y `overlap`, para conservar la estructura documental solicitada.
+
+| Campo de `metadatos` | Cómo se obtiene |
+| --- | --- |
+| `doc` | Nombre del archivo sin `.md`, por ejemplo `hr_policies`. |
+| `titulo_doc` | Primer encabezado de nivel 1; si no existe, nombre del archivo sin extensión. |
+| `hash_doc` | Primeros 12 caracteres del SHA-256 del texto completo leído, codificado en UTF-8. |
+| `estrategia` | `seccion` para `sections`, o `fijo` para `fixed`. |
+| `seccion` | Número del encabezado, si está escrito; en caso contrario se numera por orden y jerarquía (`1`, `1.1`, `2`). `0` representa la introducción o el encabezado general. |
+| `titulo` | Título de la sección. Si la ventana cruza secciones, enumera sus títulos con ` | `. |
+| `parte` | En `sections`, `1/1` porque no subdividimos la sección. En `fixed`, posición de la ventana sobre el total de ventanas del documento, como `2/8`. |
+
+Si una ventana cruza secciones, `seccion` también enumera sus códigos con ` | `.
+El hash se calcula antes de fragmentar: todos los chunks del mismo texto
+comparten `hash_doc`. Permite detectar cambios en el contenido; Git conserva
+el historial de los documentos.
+Los IDs siguen incluyendo archivo, estrategia, parámetros y posición. Son
+estables mientras el corpus y la configuración no cambien.
+
+La consigna exige al menos 20 chunks con alguna estrategia. El comando avisa
+cuando una ejecución queda por debajo de ese número. La elección final de
+estrategia y parámetros se hará con métricas de retrieval, no con estos conteos.
+
+## 2. Embeddings e indexación: desactivados temporalmente
+
+El código se conserva comentado en `ingest/ingest.py`: las funciones
+`generar_embeddings` e `indexar_chunks`, sus argumentos de consola y las llamadas
+al final de `main`. También están comentadas sus dependencias y su prueba de índice.
+Lo reactivaremos cuando avancemos a esa etapa.
+
+Por ahora podés cambiar los parámetros y ejecutar el comando todas las veces
+que quieras: solamente vuelve a escribir los JSONL de esa configuración.
+Por ejemplo, `--chunk-size 200 --overlap 40` genera un archivo distinto al de 120/30.
+
+La ruta del corpus se puede elegir con `--corpus-dir data/corpus`; las rutas
+relativas se resuelven desde la raíz del proyecto. Los documentos originales
+se leen sin modificarse y los JSONL generados están excluidos de Git.
+
+## Organización del código
+
+- `ingest/chunking.py`: lectura de encabezados, ventanas y construcción de chunks.
+- `ingest/ingest.py`: carga del corpus, argumentos y exportación. Embeddings e índice comentados.
+
+## Comprobaciones locales
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+Las comprobaciones activas verifican el corpus y el chunking. La prueba de Chroma
+está comentada hasta reactivar esa etapa. No reemplazan la futura suite de evaluación RAG.
+
+## Referencias técnicas
+
+- [Embeddings de OpenAI](https://developers.openai.com/api/docs/guides/embeddings)
+- [Tokens con tiktoken](https://github.com/openai/tiktoken)
+- [Almacenamiento de textos, vectores y metadatos en Chroma](https://docs.trychroma.com/docs/collections/add-data)
