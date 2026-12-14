@@ -16,3 +16,10 @@ data/chroma/
 
 # Exportaciones de chunks generadas por la ingesta
 data/chunks/
+
+# Embeddings generados a partir de los chunks
+data/embeddings/
+
+# Registros generados por la infraestructura del chatbot
+logs/
+data/metrics.jsonl

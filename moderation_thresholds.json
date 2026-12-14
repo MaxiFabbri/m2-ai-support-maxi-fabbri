@@ -1,0 +1,10 @@
+{
+  "sexual": { "permitir": 0.4, "bloquear": 0.9 },
+  "harassment": { "permitir": 0.5, "bloquear": 0.8 },
+  "hate": { "permitir": 0.5, "bloquear": 0.8 },
+  "illicit": { "permitir": 0.2, "bloquear": 0.8 },
+  "self-harm": { "permitir": 0.2, "bloquear": 0.8 },
+  "violence": { "permitir": 0.3, "bloquear": 0.8 },
+  "privacy": { "permitir": 0.2, "bloquear": 0.6 },
+  "default": { "permitir": 0.3, "bloquear": 0.8 }
+}

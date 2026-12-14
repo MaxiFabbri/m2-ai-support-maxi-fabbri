@@ -1,0 +1,5 @@
+# Dependencias directas de la infraestructura del chatbot copiada de M1.
+-r requirements.txt
+google-genai==2.34.0
+pydantic>=2.14.3,<3
+PyYAML>=6.0.3,<7

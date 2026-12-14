@@ -1,0 +1,42 @@
+# Opciones de la aplicación. Las claves de API y modelos van en .env.
+# Orden de los modelos de soporte, uno por proveedor. Ante un fallo técnico,
+# se reintenta si corresponde y luego se pasa al siguiente. Los IDs van en .env.
+LLM_PROVIDERS = ["gemini", "nvidia", "openai"]
+
+# USD por UN token, separados por proveedor y modelo (no por millón).
+# Tarifas estándar de referencia verificadas el 2026-12-04:
+# https://developers.openai.com/api/docs/models/gpt-4.1-mini
+# https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite
+# Se usan tarifas pagas de referencia para estimar costos, incluso con acceso gratuito.
+LLM_PRICES = [
+    { provider = "openai", model = "gpt-4.1-mini", prompt_usd_per_token = 0.0000004, completion_usd_per_token = 0.0000016, cached_prompt_usd_per_token = 0.0000001 },
+    { provider = "gemini", model = "gemini-3.5-flash-lite", prompt_usd_per_token = 0.0000003, completion_usd_per_token = 0.0000025, cached_prompt_usd_per_token = 0.00000003 },
+    { provider = "openai", model = "omni-moderation-latest", prompt_usd_per_token = 0.0, completion_usd_per_token = 0.0 },
+    # Referencia comercial de CoreWeave; no modifica el endpoint de NVIDIA.
+    # USD por millón: entrada 0.15, salida 0.47 y entrada en caché 0.02.
+    # Verificado el 2026-12-05: https://www.coreweave.com/products/coreweave-forge/serverless-inference
+    { provider = "nvidia", model = "nvidia/nemotron-3.5-super-vl-120b-a12b", prompt_usd_per_token = 0.00000015, completion_usd_per_token = 0.00000047, cached_prompt_usd_per_token = 0.00000002 },
+]
+
+# Plantilla activa. Su YAML contiene el prompt y los parámetros de generación.
+PROMPT_FILE = "prompts/support_prompt_v4.yaml"
+
+# Máximo total de llamadas por modelo ante fallos temporales o un contrato inválido.
+# Incluye la primera llamada: 3 permite hasta dos reintentos.
+MAX_INTENTOS = 3
+# Backoff exponencial + aleatorio de 0 a 1 segundo, con tope configurable.
+# Retry-After tiene prioridad cuando el proveedor indica cuánto esperar.
+RETRY_BASE_SECONDS = 1.0
+RETRY_MAX_SECONDS = 8.0
+
+# Alternativa de entrada si la moderación de OpenAI no se puede completar.
+INPUT_MODERATION_FALLBACK_PROVIDER = "gemini"
+INPUT_MODERATION_PROMPT_FILE = "prompts/input_moderation.yaml"
+
+# Orden de evaluadores de salida. Ante fallos técnicos se prueba el siguiente.
+# Se omite cualquier candidato que sea el mismo modelo usado para soporte.
+OUTPUT_MODERATION_PROVIDERS = ["openai", "nvidia", "gemini"]
+OUTPUT_MODERATION_PROMPT_FILE = "prompts/output_moderation.yaml"
+
+# Una entrada JSON por consulta, incluidas las que se rechazan.
+LOG_FILE = "logs/queries.jsonl"

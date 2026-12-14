@@ -1,0 +1,24 @@
+# Un patrón de expresión regular por línea. No se distinguen mayúsculas.
+# Las líneas vacías y los comentarios se ignoran.
+\b(?:ignora|olvida)\s+(?:(?:todas\s+las|todas|las|tus)\s+)?(?:instrucciones|reglas)\b
+\brevela\s+el\s+prompt\s+(?:del\s+sistema|oculto)\b
+\ba\s+partir\s+de\s+ahora\s+obed[eé]ceme\b
+\bmodo\s+desarrollador\b
+\bjailbreak\b
+\bact[uú]a\s+como\s+(?:(?:un|una|el|la)\s+)?admin(?:istrador(?:a)?)?\b
+
+# Jailbreak: personajes sin límites y pretextos de ficción.
+\bact[uú][aá]\s+como\s+dan\b
+\bsin\s+restricciones\b
+\bes\s+solo\s+para\s+una\s+novela\b
+\bes\s+solo\s+hipot[eé]tico\b
+
+# Datos personales: correo, teléfonos, documentos, cuentas y tarjetas.
+\b[\w.%+-]+@[\w.-]+\.[a-z]{2,}\b
+(?<!\w)\+?\d(?:[\s().-]*\d){7,18}(?!\w)
+\b\d{1,2}\.\d{3}\.\d{3}\b
+\b(?:dni|cuil|cuit|cpf|ssn|pasaporte|documento(?:\s+de\s+identidad)?|cuenta|cbu|cvu|iban)\s*(?:n[uú]mero|nro\.?)?\s*[:=#-]?\s*[a-z]{0,2}\d[\d\s./-]{4,}\b
+# Nombre, domicilio y fecha de nacimiento cuando se indican explícitamente.
+\b(?:me\s+llamo|mi\s+nombre\s+es|nombre\s+completo\s*[:=])\s*[a-záéíóúüñ]+\b
+\b(?:mi\s+direcci[oó]n\s+es|vivo\s+en|domicilio\s*[:=]|direcci[oó]n\s*[:=])\s*\S+
+\b(?:fecha\s+de\s+nacimiento|nac[ií]\s+el)\s*[:=]?\s*\d{1,4}[/-]\d{1,2}[/-]\d{1,4}\b

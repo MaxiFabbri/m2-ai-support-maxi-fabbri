@@ -2,7 +2,6 @@
 
 import argparse
 import json
-# import os  # Se usará al reactivar los embeddings.
 from pathlib import Path
 
 from ingest.chunking import crear_chunks
@@ -33,38 +32,13 @@ def guardar_chunks(chunks, destino):
             archivo.write(json.dumps(chunk, ensure_ascii=False) + "\n")
 
 
-# Etapa posterior: embeddings e indexación. Conservada para reactivarla luego.
-# def generar_embeddings(chunks, modelo):
-#     """Genera los vectores explícitamente, en lotes pequeños."""
-#     from openai import OpenAI
-#
-#     if not os.getenv("OPENAI_API_KEY"):
-#         raise ValueError("Falta OPENAI_API_KEY en el entorno o en .env. Podés usar --dry-run.")
-#     if any(chunk["token_count"] > 8191 for chunk in chunks):
-#         raise ValueError("Un chunk supera 8191 tokens. Reducí el tamaño o dividí la sección.")
-#
-#     vectores = []
-#     with OpenAI() as cliente:
-#         for inicio in range(0, len(chunks), 16):
-#             lote = chunks[inicio:inicio + 16]
-#             respuesta = cliente.embeddings.create(
-#                 model=modelo,
-#                 input=[chunk["text"] for chunk in lote],
-#                 encoding_format="float",
-#             )
-#             ordenados = sorted(respuesta.data, key=lambda item: item.index)
-#             if len(ordenados) != len(lote):
-#                 raise ValueError("La API no devolvió un embedding por chunk.")
-#             vectores.extend(item.embedding for item in ordenados)
-#     return vectores
-#
-#
-# def indexar_chunks(chunks, carpeta_db, coleccion, modelo):
+# Los embeddings se preparan por separado en ingest/embeddings.py.
+# Indexación: etapa posterior, todavía desactivada.
+# def indexar_chunks(chunks, vectores, carpeta_db, coleccion, modelo):
 #     """Reconstruye solo la colección seleccionada; conserva las demás."""
 #     import chromadb
 #
-#     # Primero generamos todos los vectores: una falla de API no borra el índice.
-#     vectores = generar_embeddings(chunks, modelo)
+#     # Recibirá los vectores ya generados por la etapa de embeddings.
 #     cliente = chromadb.PersistentClient(path=str(carpeta_db))
 #     if coleccion in {item.name for item in cliente.list_collections()}:
 #         cliente.delete_collection(coleccion)
@@ -132,7 +106,7 @@ def main():
         # from dotenv import load_dotenv
         #
         # load_dotenv(RAIZ / ".env")
-        # cantidad = indexar_chunks(chunks, RAIZ / args.db_dir, coleccion, args.model)
+        # cantidad = indexar_chunks(chunks, vectores, RAIZ / args.db_dir, coleccion, args.model)
         # print(f"Índice persistido: {coleccion} | {cantidad} chunks | Modelo: {args.model}")
     except (OSError, ValueError) as error:
         parser.exit(1, f"Error: {error}\n")
