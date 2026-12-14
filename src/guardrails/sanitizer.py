@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 
 
-PATTERNS_PATH = Path(__file__).resolve().parent.parent / "security_patterns.txt"
+PATTERNS_PATH = Path(__file__).resolve().parents[2] / "config" / "security_patterns.txt"
 
 
 def sanitize_user(text: str) -> bool:

@@ -1,11 +1,11 @@
 import json
 from pathlib import Path
 
-from errors import ConsultaInvalidaError
-from registros.query_log import QueryLog
+from src.errors import ConsultaInvalidaError
+from src.registros.query_log import QueryLog
 
 
-THRESHOLDS_PATH = Path(__file__).resolve().parent.parent / "moderation_thresholds.json"
+THRESHOLDS_PATH = Path(__file__).resolve().parents[2] / "config" / "moderation_thresholds.json"
 
 
 def load_thresholds() -> dict:

@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from errors import ErrorAplicacion
+from src.errors import ErrorAplicacion
 
 
 class SupportCLI:
@@ -16,7 +16,7 @@ class SupportCLI:
         self.parser.add_argument("consulta", help="Consulta de soporte entre comillas.")
         self.parser.add_argument(
             "--prompt", type=Path,
-            help="Archivo YAML del prompt de soporte; por defecto PROMPT_FILE de config.toml.",
+            help="YAML relativo a config/; por defecto PROMPT_FILE de config/config.toml.",
         )
         self.parser.add_argument(
             "--solo-moderacion", action="store_true",

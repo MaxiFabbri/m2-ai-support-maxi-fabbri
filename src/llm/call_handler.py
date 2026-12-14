@@ -4,12 +4,12 @@ from google.genai.errors import APIError as GeminiAPIError
 from openai import APIError, APIStatusError, APITimeoutError
 from pydantic import ValidationError
 
-from errors import (
+from src.errors import (
     ErrorAplicacion, ConsultaInvalidaError, ContratoInvalidoError,
     CredencialesInvalidasError, PermisoDenegadoError, LimiteSolicitudesError,
     ErrorConfiguracion, ProveedorNoDisponibleError, TiempoEsperaAgotadoError,
 )
-from llm.retry import is_transient_error, jitter, TIMEOUT_ERRORS, TRANSPORT_ERRORS
+from src.llm.retry import is_transient_error, jitter, TIMEOUT_ERRORS, TRANSPORT_ERRORS
 
 
 class CallHandler:

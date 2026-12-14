@@ -38,7 +38,7 @@ class MetricsLog:
     """Acumula las llamadas de una consulta y agrega una línea al JSONL."""
 
     def __init__(self, request_id: str | None = None):
-        project_dir = Path(__file__).resolve().parent.parent
+        project_dir = Path(__file__).resolve().parents[2]
         self.path = project_dir / "data" / "metrics.jsonl"
         self.request_id = request_id if request_id is not None else str(uuid4())
         self.timestamp = datetime.now(timezone.utc).isoformat()

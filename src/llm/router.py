@@ -1,17 +1,17 @@
 import os
 from time import perf_counter
 
-from config import AppConfig
-from errors import (
+from src.config import AppConfig
+from src.errors import (
     ContratoInvalidoError, RespuestaVaciaError, SolicitudFallidaError,
     CredencialesInvalidasError, PermisoDenegadoError, LimiteSolicitudesError,
     ErrorConfiguracion, ProveedorNoDisponibleError, TiempoEsperaAgotadoError,
 )
-from llm.call_handler import CallHandler
-from llm.providers import NvidiaProvider, OpenAIProvider
-from llm.providers.gemini_provider import GeminiProvider
-from llm.response_validator import ResponseValidator
-from schemas import SupportResponse
+from src.llm.call_handler import CallHandler
+from src.llm.providers import NvidiaProvider, OpenAIProvider
+from src.llm.providers.gemini_provider import GeminiProvider
+from src.llm.response_validator import ResponseValidator
+from src.schemas import SupportResponse
 
 
 class Router:

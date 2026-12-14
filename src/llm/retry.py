@@ -6,8 +6,8 @@ from email.utils import parsedate_to_datetime
 from google.genai.errors import APIError as GeminiAPIError
 from openai import APIConnectionError, APIStatusError
 
-from config import validate_retry_delays
-from errors import RespuestaVaciaError
+from src.config import validate_retry_delays
+from src.errors import RespuestaVaciaError
 
 
 # Los SDK pueden usar httpx o httpx2 según la versión instalada.

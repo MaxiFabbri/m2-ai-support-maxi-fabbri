@@ -4,20 +4,20 @@ from time import perf_counter
 
 from openai import OpenAI
 
-from config import AppConfig
-from llm.call_handler import CallHandler
-from errors import (
+from src.config import AppConfig
+from src.llm.call_handler import CallHandler
+from src.errors import (
     ConsultaInvalidaError, ContratoInvalidoError, RespuestaVaciaError, CredencialesInvalidasError,
     PermisoDenegadoError, LimiteSolicitudesError, ErrorConfiguracion,
     ProveedorNoDisponibleError, TiempoEsperaAgotadoError,
 )
-from schemas import ModerationResponse
-from guardrails.moderation_policy import apply_moderation_policy, load_thresholds
-from guardrails.sanitizer import sanitize_user
-from registros.query_log import QueryLog
-from llm.prompt_builder import PromptBuilder
-from llm.response_validator import ResponseValidator
-from llm.router import Router
+from src.schemas import ModerationResponse
+from src.guardrails.moderation_policy import apply_moderation_policy, load_thresholds
+from src.guardrails.sanitizer import sanitize_user
+from src.registros.query_log import QueryLog
+from src.llm.prompt_builder import PromptBuilder
+from src.llm.response_validator import ResponseValidator
+from src.llm.router import Router
 
 
 class InputModerator:
@@ -100,7 +100,7 @@ def moderation_middleware(texto: str, thresholds: dict | None = None, *, query_l
     if thresholds is None:
         thresholds = load_thresholds()
     if config is None:
-        config = AppConfig(Path(__file__).resolve().parent.parent / "config.toml")
+        config = AppConfig(Path(__file__).resolve().parents[2] / "config" / "config.toml")
     moderator = InputModerator(config, metrics)
     validated_response = moderator.moderate(texto, moderate_openai, query_log)
     return apply_moderation_policy(validated_response.scores, thresholds, etapa="entrada", query_log=query_log)

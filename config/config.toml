@@ -3,6 +3,9 @@
 # se reintenta si corresponde y luego se pasa al siguiente. Los IDs van en .env.
 LLM_PROVIDERS = ["gemini", "nvidia", "openai"]
 
+# Proveedor de embeddings. Por ahora solo se admite OpenAI.
+EMBEDDING_PROVIDER = "openai"
+
 # USD por UN token, separados por proveedor y modelo (no por millón).
 # Tarifas estándar de referencia verificadas el 2026-12-04:
 # https://developers.openai.com/api/docs/models/gpt-4.1-mini
@@ -39,4 +42,4 @@ OUTPUT_MODERATION_PROVIDERS = ["openai", "nvidia", "gemini"]
 OUTPUT_MODERATION_PROMPT_FILE = "prompts/output_moderation.yaml"
 
 # Una entrada JSON por consulta, incluidas las que se rechazan.
-LOG_FILE = "logs/queries.jsonl"
+LOG_FILE = "../data/logs/queries.jsonl"

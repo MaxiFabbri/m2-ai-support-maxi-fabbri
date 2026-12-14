@@ -9,6 +9,7 @@ import json
 import math
 import argparse
 import os
+import tomllib
 from pathlib import Path
 
 
@@ -85,8 +86,8 @@ def main():
     """Ejecuta únicamente embeddings con OpenAI; no inicia el chatbot."""
     from dotenv import load_dotenv
     from openai import OpenAIError
-    from errors import ErrorAplicacion
-    from llm.providers.openai_provider import OpenAIProvider
+    from src.errors import ErrorAplicacion
+    from src.llm.providers.openai_provider import OpenAIProvider
 
     raiz = Path(__file__).resolve().parents[1]
     load_dotenv(raiz / ".env")
@@ -108,6 +109,14 @@ def main():
         parser.error("La salida debe ser distinta del JSONL original de chunks.")
 
     try:
+        # Leemos solo la opción de embeddings, sin cargar el flujo del chatbot.
+        with (raiz / "config" / "config.toml").open("rb") as archivo_config:
+            configuracion = tomllib.load(archivo_config)
+        nombre_proveedor = configuracion.get("EMBEDDING_PROVIDER")
+        if not isinstance(nombre_proveedor, str) or nombre_proveedor.strip().lower() != "openai":
+            raise ValueError('Configurá EMBEDDING_PROVIDER = "openai" en config/config.toml. Es el único proveedor de embeddings admitido.')
+        nombre_proveedor = nombre_proveedor.strip().lower()
+
         chunks = cargar_chunks(entrada)
         # Ambos modelos admitidos usan cl100k_base, igual que el chunking.
         import tiktoken
@@ -121,7 +130,7 @@ def main():
         def generar_vectores(textos):
             return proveedor.embed(textos, args.model)
 
-        print(f"Generando embeddings con {args.model}: {len(chunks)} chunks.")
+        print(f"Proveedor: {nombre_proveedor} | Modelo: {args.model} | Chunks: {len(chunks)}")
         resultado = generar_embeddings(chunks, generar_vectores, args.model, args.batch_size)
         guardar_embeddings(resultado, salida)
         print(f"Embeddings guardados: {salida}")

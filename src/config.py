@@ -50,7 +50,7 @@ class AppConfig:
         self.prompt_path = (config_path.resolve().parent / prompt_file).resolve()
         if prompt_path is not None and not self.prompt_path.is_file():
             raise ValueError(f"No se encontró el archivo del prompt: {self.prompt_path}")
-        log_file = self._leer_texto(settings, "LOG_FILE", "logs/queries.jsonl")
+        log_file = self._leer_texto(settings, "LOG_FILE", "../data/logs/queries.jsonl")
         self.log_path = (config_path.resolve().parent / log_file).resolve()
         self.input_moderation_provider = self._leer_texto(settings, "INPUT_MODERATION_FALLBACK_PROVIDER", "gemini").lower()
         if self.input_moderation_provider not in ("gemini", "nvidia"):

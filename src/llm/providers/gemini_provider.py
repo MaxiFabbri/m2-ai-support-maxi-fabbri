@@ -2,7 +2,7 @@ from google import genai
 from google.genai import types
 
 from .base import Provider
-from errors import RespuestaVaciaError
+from src.errors import RespuestaVaciaError
 
 
 def adaptar_mensajes_gemini(messages: list[dict[str, str]]) -> tuple[str, list[types.Content]]:

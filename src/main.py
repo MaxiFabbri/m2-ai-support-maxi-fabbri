@@ -1,20 +1,20 @@
-"""Flujo original de soporte de M1; pendiente de adaptar al chatbot RAG de M2."""
+"""Flujo de M1, pendiente de adaptar a RAG. Ejecutar: python -m src.main."""
 
 from pathlib import Path
 from time import perf_counter
 
 from dotenv import load_dotenv
 
-from cli import SupportCLI
-from config import AppConfig
-from errors import ErrorAplicacion
-from guardrails.input_moderation import moderation_middleware
-from guardrails.moderation_policy import load_thresholds
-from guardrails.output_moderation import OutputModerator
-from llm.prompt_builder import PromptBuilder
-from registros.query_log import QueryLog
-from registros.metrics_log import MetricsLog
-from llm.router import Router
+from src.cli import SupportCLI
+from src.config import AppConfig
+from src.errors import ErrorAplicacion
+from src.guardrails.input_moderation import moderation_middleware
+from src.guardrails.moderation_policy import load_thresholds
+from src.guardrails.output_moderation import OutputModerator
+from src.llm.prompt_builder import PromptBuilder
+from src.registros.query_log import QueryLog
+from src.registros.metrics_log import MetricsLog
+from src.llm.router import Router
 
 
 class SupportFlow:
@@ -22,7 +22,7 @@ class SupportFlow:
 
     def __init__(self):
         self.cli = SupportCLI()
-        self.project_dir = Path(__file__).resolve().parent
+        self.project_dir = Path(__file__).resolve().parents[1]
         self.query_log = None
         self.response = None
         self.metrics = MetricsLog()
@@ -33,11 +33,11 @@ class SupportFlow:
         self.consulta = args.consulta
         self.solo_moderacion = args.solo_moderacion
         self.query_log = QueryLog(
-            self.consulta, self.project_dir / "logs" / "queries.jsonl",
+            self.consulta, self.project_dir / "data" / "logs" / "queries.jsonl",
             only_moderation=self.solo_moderacion,
         )
         self.query_log.set_stage("configuracion")
-        self.config = AppConfig(self.project_dir / "config.toml", prompt_path=args.prompt)
+        self.config = AppConfig(self.project_dir / "config" / "config.toml", prompt_path=args.prompt)
         self.metrics.prices = self.config.llm_prices
         self.query_log.path = self.config.log_path
         load_dotenv(self.project_dir / ".env")

@@ -23,3 +23,6 @@ data/embeddings/
 # Registros generados por la infraestructura del chatbot
 logs/
 data/metrics.jsonl
+
+# Pruebas locales
+tests/

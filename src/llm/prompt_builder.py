@@ -4,8 +4,8 @@ from string import Formatter
 
 import yaml
 
-from errors import ConsultaInvalidaError
-from guardrails.sanitizer import sanitize_user
+from src.errors import ConsultaInvalidaError
+from src.guardrails.sanitizer import sanitize_user
 
 
 class PromptBuilder:

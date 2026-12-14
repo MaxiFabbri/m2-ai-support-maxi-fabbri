@@ -1,7 +1,7 @@
 from openai import OpenAI
 
 from .base import Provider
-from errors import RespuestaVaciaError
+from src.errors import RespuestaVaciaError
 
 
 class OpenAIProvider(Provider):
