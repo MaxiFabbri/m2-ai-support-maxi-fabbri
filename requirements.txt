@@ -1,5 +1,7 @@
 tiktoken==0.14.0
 openai==3.68.0
 python-dotenv==1.2.4
+scikit-learn==1.10.0
+matplotlib>=3.10,<4
 # Etapa posterior: indexación en base vectorial.
 # chromadb==1.5.9
