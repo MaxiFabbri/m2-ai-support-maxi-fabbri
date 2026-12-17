@@ -1,0 +1,3 @@
+# Dependencias del proyecto más el proveedor local opcional.
+-r requirements.txt
+sentence-transformers

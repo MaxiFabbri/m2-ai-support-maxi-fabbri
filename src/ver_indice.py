@@ -12,13 +12,16 @@ import numpy as np
 
 
 def cargar_indice(archivo):
-    """Carga los cinco arrays y cierra el archivo después de leerlos."""
+    """Carga los arrays del índice y su configuración opcional."""
     campos = ("vectores", "ids", "textos", "metadatos", "modelo")
     with np.load(archivo, allow_pickle=False) as archivo_npz:
         faltantes = set(campos) - set(archivo_npz.files)
         if faltantes:
             raise ValueError(f"Faltan campos en el índice: {', '.join(sorted(faltantes))}.")
         indice = {campo: archivo_npz[campo] for campo in campos}
+        # Los índices anteriores no incluían la configuración del proveedor.
+        if "embedding_config" in archivo_npz.files:
+            indice["embedding_config"] = archivo_npz["embedding_config"]
 
     vectores = indice["vectores"]
     if vectores.ndim != 2 or vectores.shape[0] == 0 or vectores.shape[1] == 0:
@@ -79,6 +82,9 @@ def main():
         print(f"Archivo: {archivo}")
         print(f"Arrays: {', '.join(indice)}")
         print(f"Vectores: {cantidad} | Dimensiones: {dimensiones} | Modelo: {indice['modelo'].item()}")
+        if "embedding_config" in indice:
+            configuracion = json.loads(indice["embedding_config"].item())
+            print(f"Configuración: {json.dumps(configuracion, ensure_ascii=False)}")
         posiciones = range(cantidad) if args.todos else [args.chunk]
         for posicion in posiciones:
             mostrar_chunk(indice, posicion, args.valores, args.vector_completo)

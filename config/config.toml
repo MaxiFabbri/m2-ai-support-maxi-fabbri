@@ -3,8 +3,11 @@
 # se reintenta si corresponde y luego se pasa al siguiente. Los IDs van en .env.
 LLM_PROVIDERS = ["gemini", "nvidia", "openai"]
 
-# Proveedor de embeddings. Por ahora solo se admite OpenAI.
+# Proveedor predeterminado de embeddings: "openai" o "local".
+# Se puede cambiar para una ejecución con --provider.
 EMBEDDING_PROVIDER = "openai"
+# Ventana del modelo local; --max-seq-length permite cambiarla por comando.
+LOCAL_EMBEDDING_MAX_SEQ_LENGTH = 128
 
 # USD por UN token, separados por proveedor y modelo (no por millón).
 # Tarifas estándar de referencia verificadas el 2026-12-04:

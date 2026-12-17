@@ -41,6 +41,11 @@ def guardar_indice_npz(chunks, archivo):
         raise ValueError("Falta el nombre del modelo de embeddings.")
     if any(chunk["embedding_model"] != modelo for chunk in chunks):
         raise ValueError("Todos los embeddings del índice deben usar el mismo modelo.")
+    configuracion = chunks[0].get("embedding_config", {})
+    if not isinstance(configuracion, dict) or any(
+        chunk.get("embedding_config", {}) != configuracion for chunk in chunks
+    ):
+        raise ValueError("Todos los embeddings deben usar la misma configuración.")
 
     destino = Path(archivo)
     if destino.suffix.lower() != ".npz":
@@ -55,6 +60,9 @@ def guardar_indice_npz(chunks, archivo):
         textos=textos,
         metadatos=metadatos,
         modelo=np.array(modelo),
+        # Conserva proveedor, ventana local y normalización para comparar.
+        # Los JSONL anteriores, sin este campo, se guardan con {}.
+        embedding_config=np.array(json.dumps(configuracion, ensure_ascii=False, allow_nan=False)),
     )
     print(f"{destino} · {vectores.shape[0]} vectores de {vectores.shape[1]} dimensiones · modelo {modelo}")
 
