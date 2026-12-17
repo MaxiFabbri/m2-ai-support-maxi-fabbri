@@ -108,7 +108,6 @@ def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30, *, version
             print(f"Sección {seccion['titulo']} ({seccion['inicio']}:{seccion['fin']}) | Contenido: {len(seccion['texto'])} caracteres | Tiene contenido: {seccion['tiene_contenido']}")
             if seccion["tiene_contenido"]:
                 partes.append((seccion["texto"], seccion["codigo"], seccion["encabezado"]))
-        configuracion = "sections"
     else:
         for inicio, fin, contenido in ventanas_fijas(texto, chunk_size, overlap, codificador):
             relacionadas = [s for s in secciones if s["inicio"] < fin and s["fin"] > inicio and s["tiene_contenido"]]
@@ -119,6 +118,7 @@ def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30, *, version
         configuracion = f"fixed-{chunk_size}-{overlap}"
 
     chunks = []
+    ids = set()
     for numero, (contenido, seccion, titulo) in enumerate(partes):
         if not contenido.strip():
             continue
@@ -133,8 +133,17 @@ def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30, *, version
             "titulo": titulo,
             "parte": "1/1" if strategy == "sections" else f"{numero + 1}/{len(partes)}",
         }
+        if strategy == "sections":
+            # Vinculamos el ID al número de sección, como en el notebook.
+            chunk_id = f"{metadatos['doc']}#{seccion}"
+        else:
+            chunk_id = f"{source}::{configuracion}::{numero:03d}"
+        if chunk_id in ids:
+            raise ValueError(f"ID de chunk repetido: {chunk_id}. Revisá la numeración de las secciones de {source}.")
+        ids.add(chunk_id)
+
         chunk = {
-            "id": f"{source}::{configuracion}::{numero:03d}",
+            "id": chunk_id,
             "text": contenido,
             "token_count": len(codificador.encode(contenido, disallowed_special=())),
             "metadatos": metadatos,
