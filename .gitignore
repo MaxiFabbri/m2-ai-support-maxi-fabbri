@@ -20,6 +20,9 @@ data/chunks/
 # Embeddings generados a partir de los chunks
 data/embeddings/
 
+# Índices NumPy generados a partir de los embeddings
+data/indices/
+
 # Gráficos generados a partir de los embeddings
 data/figures/
 
