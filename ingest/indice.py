@@ -10,8 +10,6 @@ from pathlib import Path
 
 import numpy as np
 
-from ingest.embeddings import cargar_chunks
-
 
 def guardar_indice_npz(chunks, archivo):
     """Cada posición conecta un vector con su ID, texto y metadatos."""
@@ -62,6 +60,10 @@ def guardar_indice_npz(chunks, archivo):
 
 
 def main():
+    # Solo el comando de conversión necesita leer el JSONL. Así evitamos
+    # imports circulares cuando embeddings reutiliza guardar_indice_npz.
+    from ingest.embeddings import cargar_chunks
+
     parser = argparse.ArgumentParser(description="Guarda un JSONL de embeddings como índice .npz.")
     parser.add_argument("archivo", type=Path, help="JSONL con los embeddings ya generados.")
     parser.add_argument("--output", type=Path, help="Destino; por defecto data/indices/<nombre>.npz.")

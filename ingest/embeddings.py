@@ -1,6 +1,6 @@
 """Etapa de embeddings, independiente del chunking y de cualquier proveedor.
 
-Flujo: cargar_chunks -> generar_embeddings -> guardar_embeddings.
+Flujo: cargar_chunks -> generar_embeddings -> guardar JSONL y NPZ.
 El comando usa OpenAIProvider.embed; el procesamiento sigue separado del proveedor.
 Ejemplo: python -m ingest.embeddings data/chunks/nubbix_sections.jsonl
 """
@@ -83,17 +83,18 @@ def guardar_embeddings(chunks_con_embeddings, archivo):
 
 
 def main():
-    """Ejecuta únicamente embeddings con OpenAI; no inicia el chatbot."""
+    """Genera embeddings con OpenAI una vez y los guarda en JSONL y NPZ."""
     from dotenv import load_dotenv
     from openai import OpenAIError
     from src.errors import ErrorAplicacion
     from src.llm.providers.openai_provider import OpenAIProvider
+    from ingest.indice import guardar_indice_npz
 
     raiz = Path(__file__).resolve().parents[1]
     load_dotenv(raiz / ".env")
     parser = argparse.ArgumentParser(description="Genera embeddings de un JSONL de chunks con OpenAI.")
     parser.add_argument("archivo", type=Path, help="JSONL creado por el comando de chunking.")
-    parser.add_argument("--output", type=Path, help="Destino; por defecto data/embeddings/<nombre>.jsonl.")
+    parser.add_argument("--output", type=Path, help="Destino JSONL; por defecto data/embeddings/<nombre>.jsonl. El NPZ se guarda en data/indices/ con el mismo nombre base.")
     parser.add_argument("--model", choices=["text-embedding-3-small", "text-embedding-3-large"],
                         default=os.getenv("OPENAI_EMBEDDING_MODEL_ID", "text-embedding-3-small").strip())
     parser.add_argument("--batch-size", type=int, default=16, help="Textos por llamada, entre 1 y 32 (default: 16).")
@@ -105,6 +106,9 @@ def main():
 
     entrada = raiz / args.archivo
     salida = raiz / args.output if args.output else raiz / "data/embeddings" / entrada.name
+    salida_npz = raiz / "data/indices" / f"{salida.stem}.npz"
+    if salida.suffix.lower() != ".jsonl":
+        parser.error("El archivo de salida de --output debe tener extensión .jsonl.")
     if entrada.resolve() == salida.resolve():
         parser.error("La salida debe ser distinta del JSONL original de chunks.")
 
@@ -132,8 +136,10 @@ def main():
 
         print(f"Proveedor: {nombre_proveedor} | Modelo: {args.model} | Chunks: {len(chunks)}")
         resultado = generar_embeddings(chunks, generar_vectores, args.model, args.batch_size)
+        # Ambos archivos usan el mismo resultado: no se vuelve a llamar a la API.
         guardar_embeddings(resultado, salida)
         print(f"Embeddings guardados: {salida}")
+        guardar_indice_npz(resultado, salida_npz)
     except (OSError, ValueError, ErrorAplicacion) as error:
         parser.exit(1, f"Error: {error}\n")
     except OpenAIError as error:
