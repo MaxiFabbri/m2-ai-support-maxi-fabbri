@@ -4,5 +4,4 @@ python-dotenv==1.2.4
 numpy==2.5.5
 scikit-learn==1.10.0
 matplotlib>=3.10,<4
-# Etapa posterior: indexación en base vectorial.
-# chromadb==1.5.9
+chromadb==1.5.9

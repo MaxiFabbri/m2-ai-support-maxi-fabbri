@@ -1,4 +1,4 @@
-"""Guarda los embeddings de un JSONL en un índice NumPy, sin llamar a la API.
+"""Lee índices NumPy y guarda embeddings de un JSONL como NPZ, sin llamar a APIs.
 
 Ejemplo desde la raíz:
 python -m ingest.indice data/embeddings/nubbix_sections.jsonl
@@ -9,6 +9,30 @@ import json
 from pathlib import Path
 
 import numpy as np
+
+
+def cargar_indice(archivo):
+    """Lee un NPZ sin pickle y conserva el orden de sus arrays."""
+    campos = ("vectores", "ids", "textos", "metadatos", "modelo")
+    with np.load(archivo, allow_pickle=False) as archivo_npz:
+        faltantes = set(campos) - set(archivo_npz.files)
+        if faltantes:
+            raise ValueError(f"Faltan campos en el índice: {', '.join(sorted(faltantes))}.")
+        indice = {campo: archivo_npz[campo] for campo in campos}
+        # Los índices anteriores no incluían la configuración del proveedor.
+        if "embedding_config" in archivo_npz.files:
+            indice["embedding_config"] = archivo_npz["embedding_config"]
+
+    vectores = indice["vectores"]
+    if vectores.ndim != 2 or vectores.shape[0] == 0 or vectores.shape[1] == 0:
+        raise ValueError("El índice debe contener una matriz de vectores no vacía.")
+    for campo in ("ids", "textos", "metadatos"):
+        datos = indice[campo]
+        if datos.ndim != 1 or len(datos) != len(vectores):
+            raise ValueError(f"El campo {campo} debe tener una entrada por cada vector.")
+    if indice["modelo"].size != 1:
+        raise ValueError("El índice debe indicar un único modelo de embeddings.")
+    return indice
 
 
 def guardar_indice_npz(chunks, archivo):
