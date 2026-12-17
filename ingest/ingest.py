@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from datetime import date
 from pathlib import Path
 
 from ingest.chunking import crear_chunks
@@ -22,6 +23,30 @@ def cargar_corpus(carpeta):
             raise ValueError(f"El documento {archivo.name} está vacío.")
         documentos.append({"source": archivo.name, "text": texto})
     return documentos
+
+
+def cargar_metadatos_corpus(archivo):
+    """Lee la versión y la vigencia definidas manualmente por documento."""
+    metadatos = json.loads(archivo.read_text(encoding="utf-8-sig"))
+    if not isinstance(metadatos, dict):
+        raise ValueError("corpus_metadata.json debe contener un objeto por nombre de archivo.")
+
+    for nombre, datos in metadatos.items():
+        if not isinstance(datos, dict):
+            raise ValueError(f"Los metadatos de {nombre} deben ser un objeto JSON.")
+        version = datos.get("version")
+        if type(version) is not int or version < 1:
+            raise ValueError(f"La versión de {nombre} debe ser un entero positivo.")
+        vigencia = datos.get("vigente_desde")
+        if not isinstance(vigencia, str):
+            raise ValueError(f"Falta vigente_desde para {nombre}; usá el formato AAAA-MM-DD.")
+        try:
+            fecha = date.fromisoformat(vigencia)
+        except ValueError as error:
+            raise ValueError(f"La vigencia de {nombre} debe ser una fecha válida en formato AAAA-MM-DD.") from error
+        if fecha.isoformat() != vigencia:
+            raise ValueError(f"La vigencia de {nombre} debe tener el formato AAAA-MM-DD.")
+    return metadatos
 
 
 def guardar_chunks(chunks, destino):
@@ -81,10 +106,19 @@ def main():
 
     try:
         documentos = cargar_corpus(RAIZ / args.corpus_dir)
+        # Esta fecha corresponde al documento, no al momento de generar el chunk.
+        metadatos_corpus = cargar_metadatos_corpus(RAIZ / "data" / "corpus_metadata.json")
         chunks = []
         for documento in documentos:
+            if documento["source"] not in metadatos_corpus:
+                raise ValueError(f"Faltan los metadatos de {documento['source']} en data/corpus_metadata.json.")
+            metadatos_documento = metadatos_corpus[documento["source"]]
             print(f"Procesando {documento['source']} ({len(documento['text'])} caracteres)...")
-            partes = crear_chunks(documento["text"], documento["source"], args.strategy, args.chunk_size, args.overlap)
+            partes = crear_chunks(
+                documento["text"], documento["source"], args.strategy, args.chunk_size, args.overlap,
+                version=metadatos_documento["version"],
+                vigente_desde=metadatos_documento["vigente_desde"],
+            )
             print(f"{documento['source']}: {len(partes)} chunks")
             chunks.extend(partes)
         if not chunks:

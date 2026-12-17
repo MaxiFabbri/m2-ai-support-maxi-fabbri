@@ -90,8 +90,8 @@ def ventanas_fijas(texto, tamano, solapamiento, codificador):
         inicio = siguiente
 
 
-def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30):
-    """Crea chunks con metadatos documentales y conteo de tokens."""
+def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30, *, version, vigente_desde):
+    """Copia en cada chunk la versión y vigencia recibidas del documento."""
     print(f"Creando chunks para {source} con estrategia {strategy}.")
     if strategy not in {"sections", "fixed"}:
         raise ValueError("La estrategia debe ser sections o fixed.")
@@ -125,6 +125,8 @@ def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30):
         metadatos = {
             "doc": Path(source).stem,
             "titulo_doc": titulo_doc,
+            "version": version,
+            "vigente_desde": vigente_desde,
             "hash_doc": hash_doc,
             "estrategia": "seccion" if strategy == "sections" else "fijo",
             "seccion": seccion,
