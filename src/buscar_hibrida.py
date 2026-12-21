@@ -29,6 +29,13 @@ def buscar_hibrida(pregunta, coleccion, k=5, candidatos=20, constante=60):
     # genera un embedding de la pregunta, con el modelo de la colección.
     bm25 = buscar_bm25(pregunta, coleccion, k=candidatos)
     vectorial = buscar_vectorial(pregunta, coleccion, k=candidatos)
+    return combinar_resultados(bm25, vectorial, k=k, constante=constante)
+
+
+def combinar_resultados(bm25, vectorial, k=5, constante=60):
+    """Fusiona resultados ya recuperados; también se usa en la evaluación."""
+    if type(k) is not int or k <= 0:
+        raise ValueError("k debe ser un número entero mayor que cero.")
     ids_bm25 = [chunk["id"] for chunk in bm25]
     ids_vectorial = [chunk["id"] for chunk in vectorial]
     ranking = fusion_rrf([ids_bm25, ids_vectorial], constante=constante)
