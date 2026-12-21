@@ -59,8 +59,8 @@ def generar_vector_pregunta(pregunta, metadatos):
         return generador.embed([pregunta])[0]
 
 
-def buscar_vectorial(pregunta, coleccion, k=5):
-    """Devuelve los chunks más cercanos con su distancia, texto y metadatos."""
+def buscar_vectorial(pregunta, coleccion, k=5, where=None):
+    """Busca los chunks más cercanos; where limita los candidatos por metadatos."""
     if not isinstance(pregunta, str) or not pregunta.strip():
         raise ValueError("La pregunta no puede estar vacía.")
     if type(k) is not int or k <= 0:
@@ -83,6 +83,7 @@ def buscar_vectorial(pregunta, coleccion, k=5):
     respuesta = coleccion.query(
         query_embeddings=[vector],
         n_results=min(k, cantidad),
+        where=where,
         include=["documents", "metadatas", "distances"],
     )
     # Chroma agrupa los resultados por pregunta; aquí hicimos una sola.

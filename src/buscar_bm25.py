@@ -14,8 +14,8 @@ from src.bm25 import BM25
 from src.errors import ErrorAplicacion
 
 
-def buscar_bm25(pregunta, coleccion, k=5, k1=1.5, b=0.75):
-    """Devuelve chunks con coincidencias de palabras, ordenados por puntaje."""
+def buscar_bm25(pregunta, coleccion, k=5, k1=1.5, b=0.75, where=None):
+    """Busca coincidencias por palabras sobre los textos que cumplen where."""
     if not isinstance(pregunta, str) or not pregunta.strip():
         raise ValueError("La pregunta no puede estar vacía.")
     if type(k) is not int or k <= 0:
@@ -23,7 +23,10 @@ def buscar_bm25(pregunta, coleccion, k=5, k1=1.5, b=0.75):
     cantidad = coleccion.count()
     if cantidad == 0:
         raise ValueError("La colección está vacía. Cargá primero un índice NPZ.")
-    datos = coleccion.get(limit=cantidad, include=["documents", "metadatas"])
+    datos = coleccion.get(limit=cantidad, where=where, include=["documents", "metadatas"])
+    if not datos["ids"]:
+        return []
+    # Con pre-filtro, BM25 calcula sus estadísticas sobre el corpus filtrado.
     # BM25 usa solamente los textos; no lee ni genera vectores.
     indice = BM25(datos["documents"], k1=k1, b=b)
     puntajes = indice.puntajes(pregunta)

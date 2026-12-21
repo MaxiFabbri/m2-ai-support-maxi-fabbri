@@ -14,7 +14,7 @@ from src.errors import ErrorAplicacion
 from src.rrf import fusion_rrf
 
 
-def buscar_hibrida(pregunta, coleccion, k=5, candidatos=20, constante=60):
+def buscar_hibrida(pregunta, coleccion, k=5, candidatos=20, constante=60, where=None):
     """Recupera candidatos de ambos buscadores y devuelve el top-k fusionado."""
     if not isinstance(pregunta, str) or not pregunta.strip():
         raise ValueError("La pregunta no puede estar vacía.")
@@ -27,8 +27,8 @@ def buscar_hibrida(pregunta, coleccion, k=5, candidatos=20, constante=60):
 
     # Reutilizamos los buscadores existentes. Solo la búsqueda vectorial
     # genera un embedding de la pregunta, con el modelo de la colección.
-    bm25 = buscar_bm25(pregunta, coleccion, k=candidatos)
-    vectorial = buscar_vectorial(pregunta, coleccion, k=candidatos)
+    bm25 = buscar_bm25(pregunta, coleccion, k=candidatos, where=where)
+    vectorial = buscar_vectorial(pregunta, coleccion, k=candidatos, where=where)
     return combinar_resultados(bm25, vectorial, k=k, constante=constante)
 
 
