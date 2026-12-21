@@ -105,9 +105,7 @@ def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30, *, version
 
     if strategy == "sections":
         for seccion in secciones:
-            print(f"Sección {seccion['titulo']} ({seccion['inicio']}:{seccion['fin']}) | Contenido: {len(seccion['texto'])} caracteres | Tiene contenido: {seccion['tiene_contenido']}")
-            if seccion["tiene_contenido"]:
-                partes.append((seccion["texto"], seccion["codigo"], seccion["encabezado"]))
+            partes.append((seccion["texto"], seccion["codigo"], seccion["encabezado"]))
     else:
         for inicio, fin, contenido in ventanas_fijas(texto, chunk_size, overlap, codificador):
             relacionadas = [s for s in secciones if s["inicio"] < fin and s["fin"] > inicio and s["tiene_contenido"]]
