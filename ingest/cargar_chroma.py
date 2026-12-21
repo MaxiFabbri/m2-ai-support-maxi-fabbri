@@ -68,6 +68,12 @@ def cargar_en_chroma(archivo, directorio, nombre_coleccion):
         embedding_function=None,  # Chroma no genera embeddings.
         metadata=datos_coleccion,
     )
+    # El NPZ antiguo de OpenAI puede no tener configuración. Al recargarlo,
+    # conservamos el proveedor que ya se completó explícitamente en la colección.
+    if not config_embedding and modelo in {"text-embedding-3-small", "text-embedding-3-large"} and coleccion.metadata:
+        config_guardada = coleccion.metadata.get("embedding_config", "{}")
+        if json.loads(config_guardada) == {"provider": "openai"}:
+            datos_coleccion["embedding_config"] = config_guardada
     # Si ya existe, no mezclamos índices ni sobrescribimos su configuración.
     if coleccion.metadata != datos_coleccion:
         raise ValueError("La colección existente pertenece a otro índice o configuración. Elegí otro nombre con --collection.")
