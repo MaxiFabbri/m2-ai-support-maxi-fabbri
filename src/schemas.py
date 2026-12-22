@@ -1,9 +1,9 @@
-"""Contratos Pydantic para soporte, moderación y query rewriting."""
+"""Contratos Pydantic para soporte, moderación, query rewriting y multiquery."""
 
 from enum import Enum
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 
 class Category(str, Enum):
@@ -34,6 +34,16 @@ class QueryRewritingResponse(BaseModel):
     )
 
     consulta: str = Field(min_length=1)
+
+
+class MultiQueryResponse(BaseModel):
+    """Entre una y tres variantes de texto no vacías, sin campos adicionales."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+    consultas: list[Annotated[str, StringConstraints(
+        strip_whitespace=True, strict=True, min_length=1,
+    )]] = Field(min_length=1, max_length=3)
 
 
 class ModerationResponse(BaseModel):

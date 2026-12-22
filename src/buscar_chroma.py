@@ -9,11 +9,28 @@ import json
 import math
 from pathlib import Path
 
+import chromadb
+import tiktoken
+from chromadb.errors import ChromaError
+from dotenv import load_dotenv
+from openai import OpenAIError
+
 from src.errors import ErrorAplicacion
+from src.llm.providers.local_provider import LocalProvider
+from src.llm.providers.openai_provider import OpenAIProvider
 
 
 def generar_vector_pregunta(pregunta, metadatos):
     """Usa la configuración guardada en Chroma, sin elegir otro modelo."""
+    return generar_vectores_preguntas([pregunta], metadatos)[0]
+
+
+def generar_vectores_preguntas(preguntas, metadatos):
+    """Genera un lote con el modelo y los parámetros de la colección."""
+    if not isinstance(preguntas, list) or not preguntas or any(
+        not isinstance(texto, str) or not texto.strip() for texto in preguntas
+    ):
+        raise ValueError("Se requiere una lista no vacía de preguntas con contenido.")
     modelo = metadatos.get("modelo")
     if not isinstance(modelo, str) or not modelo.strip():
         raise ValueError("La colección no indica el modelo de embeddings.")
@@ -34,14 +51,11 @@ def generar_vector_pregunta(pregunta, metadatos):
     if proveedor == "openai":
         if modelo not in modelos_openai:
             raise ValueError("La colección indica un modelo de OpenAI no admitido por el proyecto.")
-        import tiktoken
-        from src.llm.providers.openai_provider import OpenAIProvider
-
         codificador = tiktoken.get_encoding("cl100k_base")
-        if len(codificador.encode(pregunta, disallowed_special=())) > 8192:
-            raise ValueError("La pregunta supera 8192 tokens.")
-        print(f"Generando el embedding de la pregunta con OpenAI: {modelo}")
-        return OpenAIProvider().embed([pregunta], modelo)[0]
+        if any(len(codificador.encode(texto, disallowed_special=())) > 8192 for texto in preguntas):
+            raise ValueError("Una consulta supera 8192 tokens.")
+        print(f"Generando embeddings de {len(preguntas)} consulta(s) con OpenAI: {modelo}")
+        return OpenAIProvider().embed(preguntas, modelo)
 
     if proveedor == "local":
         ventana = configuracion.get("max_seq_length")
@@ -49,14 +63,20 @@ def generar_vector_pregunta(pregunta, metadatos):
             raise ValueError("La colección local no indica una ventana de entrada válida.")
         if configuracion.get("normalize_embeddings") is not True:
             raise ValueError("El proveedor local del proyecto requiere normalize_embeddings = true en la colección.")
-        from src.llm.providers.local_provider import LocalProvider
-
         print(f"Cargando modelo local: {modelo} | Ventana: {ventana} tokens")
-        generador = LocalProvider(modelo, ventana)
-        tokens = generador.contar_tokens([pregunta])[0]
-        if tokens > ventana:
-            print(f"La pregunta tiene {tokens} tokens y se truncará a {ventana} para generar su embedding.")
-        return generador.embed([pregunta])[0]
+        # Sentence Transformers es opcional y se importa dentro de LocalProvider.
+        try:
+            generador = LocalProvider(modelo, ventana)
+        except ImportError as error:
+            raise ErrorAplicacion(
+                "Para usar el modelo local, instalá sus dependencias: "
+                "python -m pip install -r requirements-local.txt"
+            ) from error
+        largos = generador.contar_tokens(preguntas)
+        cortadas = sum(largo > ventana for largo in largos)
+        if cortadas:
+            print(f"Se truncarán {cortadas}/{len(preguntas)} consultas a {ventana} tokens para generar sus embeddings.")
+        return generador.embed(preguntas)
 
 
 def buscar_vectorial(pregunta, coleccion, k=5, where=None):
@@ -74,6 +94,19 @@ def buscar_vectorial(pregunta, coleccion, k=5, where=None):
         raise ValueError("La colección no indica la dimensión de los embeddings.")
 
     vector = generar_vector_pregunta(pregunta, metadatos)
+    return buscar_por_vector(vector, coleccion, k=k, where=where)
+
+
+def buscar_por_vector(vector, coleccion, k=5, where=None):
+    """Consulta Chroma con un vector ya generado con el modelo de la colección."""
+    if type(k) is not int or k <= 0:
+        raise ValueError("k debe ser un número entero mayor que cero.")
+    cantidad = coleccion.count()
+    if cantidad == 0:
+        raise ValueError("La colección está vacía. Cargá primero un índice NPZ.")
+    dimension = (coleccion.metadata or {}).get("dimension")
+    if type(dimension) is not int or dimension <= 0:
+        raise ValueError("La colección no indica la dimensión de los embeddings.")
     if len(vector) != dimension:
         raise ValueError(f"La pregunta generó {len(vector)} dimensiones, pero la colección requiere {dimension}.")
     if not all(math.isfinite(valor) for valor in vector) or not any(valor != 0 for valor in vector):
@@ -109,14 +142,6 @@ def main():
     directorio = raiz / args.db_path
 
     try:
-        import chromadb
-        from chromadb.errors import ChromaError
-        from dotenv import load_dotenv
-        from openai import OpenAIError
-    except ImportError:
-        parser.exit(1, "Falta una dependencia. Ejecutá: python -m pip install -r requirements.txt\n")
-
-    try:
         if not (directorio / "chroma.sqlite3").is_file():
             raise ValueError(f"No hay una base Chroma en {directorio}. Cargá primero un índice con ingest.cargar_chroma.")
         load_dotenv(raiz / ".env")
@@ -132,8 +157,6 @@ def main():
             print(f"\nTexto:\n{chunk['texto']}")
             print("\nMetadatos:")
             print(json.dumps(chunk["metadatos"], ensure_ascii=False, indent=2))
-    except ImportError:
-        parser.exit(1, "Para usar el modelo local, instalá sus dependencias: python -m pip install -r requirements-local.txt\n")
     except OpenAIError as error:
         parser.exit(1, f"OpenAI no pudo generar el embedding ({type(error).__name__}). Revisá clave, acceso al modelo y conexión.\n")
     except (ChromaError, OSError, ValueError, TypeError, RuntimeError, ErrorAplicacion) as error:
