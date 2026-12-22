@@ -24,8 +24,6 @@ def generar_consulta_validada(pregunta, router, archivo_prompt, esquema, *, mens
     inicio = perf_counter()
     try:
         builder = PromptBuilder(pregunta, archivo_prompt)
-        if not isinstance(builder.version, str) or not builder.version.strip():
-            raise ValueError("El prompt debe indicar version como texto no vacío.")
         version = builder.version
         mensajes = builder.build_messages()
         llamadas = CallHandler(router.config)

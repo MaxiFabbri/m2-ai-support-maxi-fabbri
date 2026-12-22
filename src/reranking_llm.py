@@ -3,44 +3,23 @@
 import json
 import math
 from pathlib import Path
-from string import Formatter
 from time import perf_counter
 
 from src.errors import ErrorAplicacion
+from src.llm.call_handler import CallHandler
+from src.llm.prompt_yaml import cargar_prompt_yaml
 
 
 class ReRankerLLM:
     def __init__(self, router, archivo_prompt):
-        import yaml
-        from src.llm.call_handler import CallHandler
-
         self.router = router
         self.llamadas = CallHandler(router.config)
         self.archivo_prompt = Path(archivo_prompt)
-        try:
-            datos = yaml.safe_load(self.archivo_prompt.read_text(encoding="utf-8-sig"))
-        except yaml.YAMLError as error:
-            raise ValueError(f"El prompt {self.archivo_prompt.name} no contiene YAML válido.") from error
-        if not isinstance(datos, dict):
-            raise ValueError("El YAML del prompt debe contener un mapa de campos.")
-        self.version = datos.get("version")
-        self.reglas = datos.get("reglas")
-        self.plantilla = datos.get("plantilla")
-        self.parameters = datos.get("parameters")
-        if any(not isinstance(valor, str) or not valor.strip() for valor in (self.version, self.reglas, self.plantilla)):
-            raise ValueError("El prompt debe incluir version, reglas y plantilla como textos no vacíos.")
-        campos = {campo for _, campo, _, _ in Formatter().parse(self.plantilla) if campo is not None}
-        if campos != {"consulta", "contexto"}:
-            raise ValueError("La plantilla debe usar únicamente {consulta} y {contexto}; duplicá las llaves literales de JSON.")
-        if not isinstance(self.parameters, dict):
-            raise ValueError("El prompt debe incluir el mapa parameters.")
-        for nombre, maximo in (("temperature", 2), ("top_p", 1)):
-            valor = self.parameters.get(nombre)
-            if type(valor) not in (int, float) or not 0 <= valor <= maximo or not math.isfinite(valor):
-                raise ValueError(f"parameters.{nombre} debe ser un número entre 0 y {maximo}.")
-        limite = self.parameters.get("max_output_tokens")
-        if type(limite) is not int or limite < 1:
-            raise ValueError("parameters.max_output_tokens debe ser un entero mayor que cero.")
+        datos = cargar_prompt_yaml(self.archivo_prompt, requiere_contexto=True, requiere_reglas=True)
+        self.version = datos["version"]
+        self.reglas = datos["reglas"]
+        self.plantilla = datos["plantilla"]
+        self.parameters = datos["parameters"]
         self.aplicado = False
         self.motivo_fallback = None
         self.segundos = 0.0
