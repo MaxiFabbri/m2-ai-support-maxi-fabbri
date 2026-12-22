@@ -10,6 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
+from src.archivos_jsonl import cargar_chunks
+
 
 def cargar_indice(archivo):
     """Lee un NPZ sin pickle y conserva el orden de sus arrays."""
@@ -92,10 +94,6 @@ def guardar_indice_npz(chunks, archivo):
 
 
 def main():
-    # Solo el comando de conversión necesita leer el JSONL. Así evitamos
-    # imports circulares cuando embeddings reutiliza guardar_indice_npz.
-    from ingest.embeddings import cargar_chunks
-
     parser = argparse.ArgumentParser(description="Guarda un JSONL de embeddings como índice .npz.")
     parser.add_argument("archivo", type=Path, help="JSONL con los embeddings ya generados.")
     parser.add_argument("--output", type=Path, help="Destino; por defecto data/indices/<nombre>.npz.")

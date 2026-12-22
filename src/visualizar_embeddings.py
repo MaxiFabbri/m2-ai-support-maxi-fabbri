@@ -17,7 +17,7 @@ matplotlib.use("Agg")  # Guardamos una imagen sin necesitar una ventana gráfica
 import matplotlib.pyplot as plt
 from sklearn.decomposition import PCA
 
-from ingest.embeddings import cargar_chunks
+from src.archivos_jsonl import cargar_chunks
 
 
 def cargar_vectores(archivo):

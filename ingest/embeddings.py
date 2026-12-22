@@ -1,12 +1,11 @@
 """Etapa de embeddings, independiente del chunking y de cualquier proveedor.
 
-Flujo: cargar_chunks -> generar_embeddings -> guardar JSONL y NPZ.
+Flujo: cargar_chunks -> generar_embeddings -> guardar_jsonl y guardar_indice_npz.
 El comando permite elegir OpenAI o un modelo local de Sentence Transformers.
 Ejemplo: python -m ingest.embeddings data/chunks/nubbix_sections.jsonl
 """
 
 import argparse
-import json
 import math
 import os
 import re
@@ -18,27 +17,9 @@ from dotenv import load_dotenv
 from openai import OpenAIError
 
 from ingest.indice import guardar_indice_npz
+from src.archivos_jsonl import cargar_chunks, guardar_jsonl
 from src.embeddings import preparar_generador_embeddings, validar_config_embedding
 from src.errors import ErrorAplicacion
-
-
-def cargar_chunks(archivo):
-    """Lee el JSONL que produjo el chunking y conserva su orden."""
-    chunks = []
-    with Path(archivo).open(encoding="utf-8-sig") as entrada:
-        for numero, linea in enumerate(entrada, start=1):
-            if not linea.strip():
-                continue
-            try:
-                chunk = json.loads(linea)
-            except json.JSONDecodeError as error:
-                raise ValueError(f"JSON inválido en la línea {numero}.") from error
-            if not isinstance(chunk, dict) or not isinstance(chunk.get("text"), str) or not chunk["text"].strip():
-                raise ValueError(f"El chunk de la línea {numero} debe tener un campo text con contenido.")
-            chunks.append(chunk)
-    if not chunks:
-        raise ValueError("El archivo no contiene chunks.")
-    return chunks
 
 
 def generar_embeddings(chunks, generar_vectores, modelo, tamano_lote=16):
@@ -80,15 +61,6 @@ def generar_embeddings(chunks, generar_vectores, modelo, tamano_lote=16):
                 "embedding": vector,
             })
     return resultado
-
-
-def guardar_embeddings(chunks_con_embeddings, archivo):
-    """Guarda un JSONL separado, por ejemplo en data/embeddings/."""
-    destino = Path(archivo)
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    with destino.open("w", encoding="utf-8") as salida:
-        for chunk in chunks_con_embeddings:
-            salida.write(json.dumps(chunk, ensure_ascii=False, allow_nan=False) + "\n")
 
 
 def main():
@@ -157,7 +129,7 @@ def main():
         if nombre_proveedor == "local":
             print("Costo por llamada a API: 0 (ejecución local).")
         # Ambos archivos usan el mismo resultado: los vectores se generan una vez.
-        guardar_embeddings(resultado, salida)
+        guardar_jsonl(resultado, salida)
         print(f"Embeddings guardados: {salida}")
         guardar_indice_npz(resultado, salida_npz)
     except (OSError, ValueError, ErrorAplicacion) as error:

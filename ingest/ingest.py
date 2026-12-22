@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from ingest.chunking import crear_chunks
+from src.archivos_jsonl import guardar_jsonl
 
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -49,14 +50,6 @@ def cargar_metadatos_corpus(archivo):
     return metadatos
 
 
-def guardar_chunks(chunks, destino):
-    """JSONL legible para inspeccionar los cortes y luego etiquetar evals."""
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    with destino.open("w", encoding="utf-8") as archivo:
-        for chunk in chunks:
-            archivo.write(json.dumps(chunk, ensure_ascii=False) + "\n")
-
-
 def main():
     parser = argparse.ArgumentParser(description="Ingesta del corpus de Nubbix.")
     parser.add_argument("--strategy", choices=["sections", "fixed"], required=True)
@@ -94,7 +87,7 @@ def main():
             raise ValueError("La estrategia no produjo chunks con contenido.")
 
         destino = RAIZ / "data" / "chunks" / f"{coleccion}.jsonl"
-        guardar_chunks(chunks, destino)
+        guardar_jsonl(chunks, destino)
         print(f"Total: {len(chunks)} chunks | Estrategia: {args.strategy}")
         print(f"Chunks exportados: {destino}")
         if len(chunks) < 20:
