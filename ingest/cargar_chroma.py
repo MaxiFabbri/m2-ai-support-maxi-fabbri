@@ -9,15 +9,17 @@ import json
 import math
 from pathlib import Path
 
+import chromadb
 import numpy as np
+from chromadb.errors import ChromaError
 
 from ingest.indice import cargar_indice
+from src.chroma_db import abrir_coleccion
+from src.embeddings import validar_config_embedding
 
 
 def cargar_en_chroma(archivo, directorio, nombre_coleccion):
     """Valida el índice y guarda sus registros, sin cargar modelos ni claves."""
-    import chromadb
-
     indice = cargar_indice(archivo)
     ids = indice["ids"].tolist()
     textos = indice["textos"].tolist()
@@ -26,11 +28,26 @@ def cargar_en_chroma(archivo, directorio, nombre_coleccion):
     modelo = indice["modelo"].item()
     config_embedding = json.loads(indice["embedding_config"].item()) if "embedding_config" in indice else {}
 
-    # Validamos antes de abrir la base para no escribir un índice incompleto.
-    if not isinstance(modelo, str) or not modelo.strip():
-        raise ValueError("El índice debe indicar el nombre del modelo de embeddings.")
+    # Validamos antes de guardar registros para no escribir un índice incompleto.
     if not isinstance(config_embedding, dict):
         raise ValueError("embedding_config debe ser un objeto JSON.")
+    config_guardada = None
+    if not config_embedding:
+        # Un NPZ antiguo solo puede reutilizar una configuración ya registrada
+        # explícitamente en la colección, con el mismo modelo.
+        try:
+            existente = abrir_coleccion(nombre_coleccion, directorio)
+        except (ChromaError, ValueError) as error:
+            raise ValueError(
+                "El NPZ no incluye embedding_config. Solo se puede recargar "
+                "en una colección existente que ya tenga la configuración original completa."
+            ) from error
+        datos_existentes = existente.metadata or {}
+        if datos_existentes.get("modelo") != modelo:
+            raise ValueError("El modelo del NPZ no coincide con el de la colección existente.")
+        config_guardada = datos_existentes.get("embedding_config", "{}")
+        config_embedding = json.loads(config_guardada)
+    validar_config_embedding(modelo, config_embedding)
     if any(not isinstance(id_, str) or not id_.strip() for id_ in ids) or len(set(ids)) != len(ids):
         raise ValueError("Los IDs deben ser textos no vacíos y no estar repetidos.")
     if any(not isinstance(texto, str) or not texto.strip() for texto in textos):
@@ -58,7 +75,7 @@ def cargar_en_chroma(archivo, directorio, nombre_coleccion):
         "modelo": modelo,
         "dimension": int(vectores.shape[1]),
         "estrategia": estrategia,
-        "embedding_config": json.dumps(config_embedding, ensure_ascii=False, sort_keys=True, allow_nan=False),
+        "embedding_config": config_guardada if config_guardada is not None else json.dumps(config_embedding, ensure_ascii=False, sort_keys=True, allow_nan=False),
         "indice": Path(archivo).name,
     }
     cliente = chromadb.PersistentClient(path=str(directorio))
@@ -68,12 +85,6 @@ def cargar_en_chroma(archivo, directorio, nombre_coleccion):
         embedding_function=None,  # Chroma no genera embeddings.
         metadata=datos_coleccion,
     )
-    # El NPZ antiguo de OpenAI puede no tener configuración. Al recargarlo,
-    # conservamos el proveedor que ya se completó explícitamente en la colección.
-    if not config_embedding and modelo in {"text-embedding-3-small", "text-embedding-3-large"} and coleccion.metadata:
-        config_guardada = coleccion.metadata.get("embedding_config", "{}")
-        if json.loads(config_guardada) == {"provider": "openai"}:
-            datos_coleccion["embedding_config"] = config_guardada
     # Si ya existe, no mezclamos índices ni sobrescribimos su configuración.
     if coleccion.metadata != datos_coleccion:
         raise ValueError("La colección existente pertenece a otro índice o configuración. Elegí otro nombre con --collection.")
@@ -109,9 +120,7 @@ def main():
         print(f"Colección: {coleccion.name} | Registros totales: {coleccion.count()}")
         print(f"Modelo: {coleccion.metadata['modelo']} | Dimensiones: {coleccion.metadata['dimension']}")
         print("Se usaron los vectores del NPZ. No se generaron embeddings.")
-    except ImportError:
-        parser.exit(1, "Falta una dependencia. Ejecutá: python -m pip install -r requirements.txt\n")
-    except (OSError, ValueError, TypeError, RuntimeError, EOFError) as error:
+    except (ChromaError, OSError, ValueError, TypeError, RuntimeError, EOFError) as error:
         parser.exit(1, f"Error: {error}\n")
 
 

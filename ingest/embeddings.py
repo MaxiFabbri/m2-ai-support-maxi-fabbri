@@ -5,14 +5,21 @@ El comando permite elegir OpenAI o un modelo local de Sentence Transformers.
 Ejemplo: python -m ingest.embeddings data/chunks/nubbix_sections.jsonl
 """
 
+import argparse
 import json
 import math
-import argparse
 import os
 import re
 import tomllib
 from pathlib import Path
 from time import perf_counter
+
+from dotenv import load_dotenv
+from openai import OpenAIError
+
+from ingest.indice import guardar_indice_npz
+from src.embeddings import preparar_generador_embeddings, validar_config_embedding
+from src.errors import ErrorAplicacion
 
 
 def cargar_chunks(archivo):
@@ -86,11 +93,6 @@ def guardar_embeddings(chunks_con_embeddings, archivo):
 
 def main():
     """Genera embeddings con el proveedor elegido y guarda JSONL y NPZ."""
-    from dotenv import load_dotenv
-    from openai import OpenAIError
-    from src.errors import ErrorAplicacion
-    from ingest.indice import guardar_indice_npz
-
     raiz = Path(__file__).resolve().parents[1]
     load_dotenv(raiz / ".env")
     parser = argparse.ArgumentParser(description="Genera embeddings de un JSONL de chunks con OpenAI o un modelo local.")
@@ -113,23 +115,19 @@ def main():
         if not isinstance(nombre_proveedor, str) or nombre_proveedor.strip().lower() not in {"openai", "local"}:
             raise ValueError('EMBEDDING_PROVIDER debe ser "openai" o "local" en config/config.toml.')
         nombre_proveedor = nombre_proveedor.strip().lower()
+        config_embedding = {"provider": nombre_proveedor}
         if nombre_proveedor == "openai":
             modelo = args.model if args.model is not None else os.getenv("OPENAI_EMBEDDING_MODEL_ID", "text-embedding-3-small")
-            modelo = modelo.strip()
-            if modelo not in {"text-embedding-3-small", "text-embedding-3-large"}:
-                raise ValueError("El modelo de OpenAI debe ser text-embedding-3-small o text-embedding-3-large.")
             if args.max_seq_length is not None:
                 raise ValueError("--max-seq-length solo se usa con --provider local.")
         else:
             modelo = args.model if args.model is not None else os.getenv(
                 "LOCAL_EMBEDDING_MODEL_ID", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
             )
-            modelo = modelo.strip()
-            if not modelo:
-                raise ValueError("Indicá un modelo local con --model o LOCAL_EMBEDDING_MODEL_ID.")
             max_seq_length = args.max_seq_length if args.max_seq_length is not None else configuracion.get("LOCAL_EMBEDDING_MAX_SEQ_LENGTH", 128)
-            if type(max_seq_length) is not int or max_seq_length <= 0:
-                raise ValueError("La ventana local debe ser un número entero mayor que cero.")
+            config_embedding.update({"max_seq_length": max_seq_length, "normalize_embeddings": True})
+        modelo = modelo.strip()
+        validar_config_embedding(modelo, config_embedding)
 
         # Cada modelo y ventana local tiene sus propios archivos para comparar.
         nombre_modelo = re.sub(r"[^A-Za-z0-9._-]+", "_", modelo.rsplit("/", 1)[-1])
@@ -144,33 +142,10 @@ def main():
             raise ValueError("La salida debe ser distinta del JSONL original de chunks.")
 
         chunks = cargar_chunks(entrada)
-        config_embedding = {"provider": nombre_proveedor}
         print(f"Proveedor: {nombre_proveedor} | Modelo: {modelo} | Chunks: {len(chunks)}")
-        if nombre_proveedor == "openai":
-            import tiktoken
-            from src.llm.providers.openai_provider import OpenAIProvider
-
-            # Estos modelos usan cl100k_base, igual que el chunking.
-            codificador = tiktoken.get_encoding("cl100k_base")
-            for chunk in chunks:
-                if len(codificador.encode(chunk["text"], disallowed_special=())) > 8192:
-                    raise ValueError("Un chunk supera 8192 tokens. Hay que dividirlo antes de generar embeddings.")
-            proveedor = OpenAIProvider()
-
-            def generar_vectores(textos):
-                return proveedor.embed(textos, modelo)
-        else:
-            from src.llm.providers.local_provider import LocalProvider
-
-            print("Cargando modelo local en CPU (la primera vez se descarga).")
-            proveedor = LocalProvider(modelo, max_seq_length)
-            # token_count del chunk usa tiktoken; aquí usamos el tokenizer local.
-            largos = proveedor.contar_tokens([chunk["text"] for chunk in chunks])
-            cortados = sum(largo > max_seq_length for largo in largos)
-            print(f"Ventana: {max_seq_length} tokens | Chunks que se truncarán: {cortados}/{len(chunks)}")
+        generar_vectores = preparar_generador_embeddings(modelo, config_embedding, [chunk["text"] for chunk in chunks])
+        if nombre_proveedor == "local":
             print("El JSONL y el NPZ conservan el texto completo, aunque el vector represente solo el inicio si se trunca.")
-            config_embedding.update({"max_seq_length": max_seq_length, "normalize_embeddings": True})
-            generar_vectores = proveedor.embed
 
         # El tiempo mide la generación, sin incluir la carga/descarga del modelo.
         inicio = perf_counter()
@@ -189,8 +164,6 @@ def main():
         parser.exit(1, f"Error: {error}\n")
     except OpenAIError as error:
         parser.exit(1, f"OpenAI no pudo completar la solicitud ({type(error).__name__}). Revisá clave, acceso al modelo y conexión.\n")
-    except ImportError as error:
-        parser.exit(1, f"Falta una dependencia ({error.name}). Para el proveedor local: pip install -r requirements-local.txt\n")
 
 
 if __name__ == "__main__":

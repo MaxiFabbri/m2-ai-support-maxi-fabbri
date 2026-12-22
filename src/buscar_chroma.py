@@ -9,15 +9,13 @@ import json
 import math
 from pathlib import Path
 
-import tiktoken
 from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
 from src.chroma_db import abrir_coleccion
+from src.embeddings import preparar_generador_embeddings
 from src.errors import ErrorAplicacion
-from src.llm.providers.local_provider import LocalProvider
-from src.llm.providers.openai_provider import OpenAIProvider
 
 
 def generar_vector_pregunta(pregunta, metadatos):
@@ -27,13 +25,7 @@ def generar_vector_pregunta(pregunta, metadatos):
 
 def generar_vectores_preguntas(preguntas, metadatos):
     """Genera un lote con el modelo y los parámetros de la colección."""
-    if not isinstance(preguntas, list) or not preguntas or any(
-        not isinstance(texto, str) or not texto.strip() for texto in preguntas
-    ):
-        raise ValueError("Se requiere una lista no vacía de preguntas con contenido.")
     modelo = metadatos.get("modelo")
-    if not isinstance(modelo, str) or not modelo.strip():
-        raise ValueError("La colección no indica el modelo de embeddings.")
     config_json = metadatos.get("embedding_config")
     if not isinstance(config_json, str) or not config_json.strip():
         raise ValueError("La colección debe indicar embedding_config como texto JSON con un provider explícito.")
@@ -41,42 +33,9 @@ def generar_vectores_preguntas(preguntas, metadatos):
         configuracion = json.loads(config_json)
     except json.JSONDecodeError as error:
         raise ValueError("embedding_config no contiene un JSON válido.") from error
-    if not isinstance(configuracion, dict):
-        raise ValueError("embedding_config debe ser un objeto JSON.")
-    proveedor = configuracion.get("provider")
-    if proveedor not in ("openai", "local"):
-        raise ValueError('embedding_config debe indicar provider = "openai" o "local". No se deduce a partir del modelo.')
-    modelos_openai = {"text-embedding-3-small", "text-embedding-3-large"}
-
-    if proveedor == "openai":
-        if modelo not in modelos_openai:
-            raise ValueError("La colección indica un modelo de OpenAI no admitido por el proyecto.")
-        codificador = tiktoken.get_encoding("cl100k_base")
-        if any(len(codificador.encode(texto, disallowed_special=())) > 8192 for texto in preguntas):
-            raise ValueError("Una consulta supera 8192 tokens.")
-        print(f"Generando embeddings de {len(preguntas)} consulta(s) con OpenAI: {modelo}")
-        return OpenAIProvider().embed(preguntas, modelo)
-
-    if proveedor == "local":
-        ventana = configuracion.get("max_seq_length")
-        if type(ventana) is not int or ventana <= 0:
-            raise ValueError("La colección local no indica una ventana de entrada válida.")
-        if configuracion.get("normalize_embeddings") is not True:
-            raise ValueError("El proveedor local del proyecto requiere normalize_embeddings = true en la colección.")
-        print(f"Cargando modelo local: {modelo} | Ventana: {ventana} tokens")
-        # Sentence Transformers es opcional y se importa dentro de LocalProvider.
-        try:
-            generador = LocalProvider(modelo, ventana)
-        except ImportError as error:
-            raise ErrorAplicacion(
-                "Para usar el modelo local, instalá sus dependencias: "
-                "python -m pip install -r requirements-local.txt"
-            ) from error
-        largos = generador.contar_tokens(preguntas)
-        cortadas = sum(largo > ventana for largo in largos)
-        if cortadas:
-            print(f"Se truncarán {cortadas}/{len(preguntas)} consultas a {ventana} tokens para generar sus embeddings.")
-        return generador.embed(preguntas)
+    generar_vectores = preparar_generador_embeddings(modelo, configuracion, preguntas)
+    print(f"Generando embeddings de {len(preguntas)} consulta(s): {configuracion['provider']} | {modelo}")
+    return generar_vectores(preguntas)
 
 
 def buscar_vectorial(pregunta, coleccion, k=5, where=None):
