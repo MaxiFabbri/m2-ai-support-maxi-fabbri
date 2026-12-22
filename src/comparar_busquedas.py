@@ -12,7 +12,7 @@ from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from src.buscar_chroma import generar_vector_pregunta
+from src.buscar_chroma import buscar_por_vector, generar_vector_pregunta
 from src.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
 
@@ -66,14 +66,9 @@ def comparar_busquedas(pregunta, coleccion, k=5):
     # Esta función también valida el modelo y embedding_config de la colección.
     vector = generar_vector_pregunta(pregunta, metadatos)
     exacto = buscar_exacto(datos["ids"], matriz, vector, k)
-    respuesta = coleccion.query(
-        query_embeddings=[vector],
-        n_results=min(k, cantidad),
-        include=["distances"],
-    )
     chroma = [
-        {"id": id_, "distancia": distancia}
-        for id_, distancia in zip(respuesta["ids"][0], respuesta["distances"][0])
+        {"id": chunk["id"], "distancia": chunk["distancia"]}
+        for chunk in buscar_por_vector(vector, coleccion, k=k)
     ]
     return exacto, chroma
 
