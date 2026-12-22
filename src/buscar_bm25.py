@@ -20,21 +20,32 @@ from src.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
 
 
-def buscar_bm25(pregunta, coleccion, k=5, k1=1.5, b=0.75, where=None):
-    """Busca coincidencias por palabras sobre los textos que cumplen where."""
-    if not isinstance(pregunta, str) or not pregunta.strip():
-        raise ValueError("La pregunta no puede estar vacía.")
-    if type(k) is not int or k <= 0:
-        raise ValueError("k debe ser un número entero mayor que cero.")
+def preparar_bm25(coleccion, k1=1.5, b=0.75, where=None):
+    """Lee los textos y prepara BM25 una vez sobre el corpus filtrado.
+
+    El resultado se puede reutilizar para varias preguntas de la ejecución.
+    Si cambia la colección, su contenido o el filtro, hay que prepararlo otra vez.
+    """
     cantidad = coleccion.count()
     if cantidad == 0:
         raise ValueError("La colección está vacía. Cargá primero un índice NPZ.")
     datos = coleccion.get(limit=cantidad, where=where, include=["documents", "metadatas"])
-    if not datos["ids"]:
-        return []
     # Con pre-filtro, BM25 calcula sus estadísticas sobre el corpus filtrado.
     # BM25 usa solamente los textos; no lee ni genera vectores.
-    indice = BM25(datos["documents"], k1=k1, b=b)
+    indice = BM25(datos["documents"], k1=k1, b=b) if datos["ids"] else None
+    return {"datos": datos, "indice": indice}
+
+
+def buscar_bm25_preparado(pregunta, preparado, k=5):
+    """Puntúa una pregunta con el índice preparado, sin volver a leer Chroma."""
+    if not isinstance(pregunta, str) or not pregunta.strip():
+        raise ValueError("La pregunta no puede estar vacía.")
+    if type(k) is not int or k <= 0:
+        raise ValueError("k debe ser un número entero mayor que cero.")
+    indice = preparado["indice"]
+    if indice is None:
+        return []  # El prefiltro no seleccionó ningún chunk.
+    datos = preparado["datos"]
     puntajes = indice.puntajes(pregunta)
     posiciones = sorted(range(len(puntajes)), key=lambda i: -puntajes[i])
     return [
@@ -44,6 +55,16 @@ def buscar_bm25(pregunta, coleccion, k=5, k1=1.5, b=0.75, where=None):
         }
         for i in posiciones[:k] if puntajes[i] > 0
     ]
+
+
+def buscar_bm25(pregunta, coleccion, k=5, k1=1.5, b=0.75, where=None):
+    """Prepara y busca una pregunta; conserva el uso habitual y los prefiltros."""
+    if not isinstance(pregunta, str) or not pregunta.strip():
+        raise ValueError("La pregunta no puede estar vacía.")
+    if type(k) is not int or k <= 0:
+        raise ValueError("k debe ser un número entero mayor que cero.")
+    preparado = preparar_bm25(coleccion, k1=k1, b=b, where=where)
+    return buscar_bm25_preparado(pregunta, preparado, k=k)
 
 
 def main():

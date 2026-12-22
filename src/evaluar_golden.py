@@ -14,7 +14,7 @@ from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from src.buscar_bm25 import buscar_bm25
+from src.buscar_bm25 import buscar_bm25_preparado, preparar_bm25
 from src.buscar_chroma import buscar_vectorial
 from src.buscar_hibrida import combinar_resultados
 from src.chroma_db import abrir_coleccion
@@ -82,8 +82,11 @@ def metricas(resultados, evidencia, k):
     }
 
 
-def evaluar_golden(consultas, coleccion, valores_k=(3, 5), candidatos=20, constante=60):
-    """Recupera una vez por pregunta y reutiliza los rankings para todos los k."""
+def evaluar_golden(consultas, coleccion, valores_k=(3, 5), candidatos=20, constante=60, where=None):
+    """Prepara BM25 una vez y reutiliza los rankings para todos los k.
+
+    where aplica el mismo prefiltro a BM25 y a la búsqueda vectorial.
+    """
     if not consultas:
         raise ValueError("El golden no contiene consultas.")
     if not valores_k or any(type(k) is not int or k <= 0 for k in valores_k):
@@ -93,13 +96,14 @@ def evaluar_golden(consultas, coleccion, valores_k=(3, 5), candidatos=20, consta
     if type(constante) is not int or constante < 1:
         raise ValueError("La constante RRF debe ser un entero mayor o igual que 1.")
 
+    preparado_bm25 = preparar_bm25(coleccion, where=where)
     evaluaciones = []
     for numero, consulta in enumerate(consultas, start=1):
         print(f"\n[{numero}/{len(consultas)}] {consulta['id']}")
         pregunta = consulta["pregunta"]
-        bm25 = buscar_bm25(pregunta, coleccion, k=candidatos)
+        bm25 = buscar_bm25_preparado(pregunta, preparado_bm25, k=candidatos)
         # Esta es la única generación del embedding para esta pregunta.
-        vectorial = buscar_vectorial(pregunta, coleccion, k=candidatos)
+        vectorial = buscar_vectorial(pregunta, coleccion, k=candidatos, where=where)
         hibrida = combinar_resultados(bm25, vectorial, k=max(valores_k), constante=constante)
         rankings = {"bm25": bm25, "vectorial": vectorial, "hibrida": hibrida}
         for k in valores_k:

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from src.buscar_bm25 import buscar_bm25
+from src.buscar_bm25 import buscar_bm25_preparado, preparar_bm25
 from src.buscar_chroma import buscar_por_vector, generar_vectores_preguntas
 from src.buscar_hibrida import combinar_resultados
 from src.llm.query_generation import generar_consulta_validada
@@ -74,13 +74,15 @@ def buscar_multiquery(consultas, coleccion, k=5, candidatos=20, constante=60, wh
     if type(dimension) is not int or dimension <= 0:
         raise ValueError("La colección no indica la dimensión de los embeddings.")
 
+    # Las variantes comparten los textos y las estadísticas del mismo prefiltro.
+    preparado_bm25 = preparar_bm25(coleccion, where=where)
     # Un solo lote usa el proveedor, modelo y ventana de la colección.
     vectores = generar_vectores_preguntas(consultas, metadatos)
     if len(vectores) != len(consultas):
         raise ValueError("Se debe generar un embedding por consulta.")
     resultados_por_consulta = []
     for texto, vector in zip(consultas, vectores):
-        bm25 = buscar_bm25(texto, coleccion, k=candidatos, where=where)
+        bm25 = buscar_bm25_preparado(texto, preparado_bm25, k=candidatos)
         vectorial = buscar_por_vector(vector, coleccion, k=candidatos, where=where)
         # Es la misma fusión que utiliza buscar_hibrida, reutilizando el vector.
         resultados_por_consulta.append(combinar_resultados(bm25, vectorial, k=candidatos, constante=constante))
