@@ -1,9 +1,9 @@
-"""Contratos Pydantic para soporte y moderación de entrada y salida."""
+"""Contratos Pydantic para soporte, moderación y query rewriting."""
 
 from enum import Enum
 from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class Category(str, Enum):
@@ -23,6 +23,17 @@ class SupportResponse(BaseModel):
     confidence: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
     category: Category
     actions: list[str]
+
+
+class QueryRewritingResponse(BaseModel):
+    """Exige una consulta de texto no vacía, sin campos adicionales."""
+
+    model_config = ConfigDict(
+        extra="forbid", strict=True, str_strip_whitespace=True,
+        hide_input_in_errors=True,
+    )
+
+    consulta: str = Field(min_length=1)
 
 
 class ModerationResponse(BaseModel):

@@ -1,6 +1,5 @@
 """Reescribe una consulta con M1 y conserva la original como fallback."""
 
-import json
 from pathlib import Path
 from time import perf_counter
 
@@ -21,7 +20,10 @@ class QueryRewriter:
 
     def reescribir(self, pregunta):
         """Devuelve el texto para buscar; la pregunta original no se modifica."""
+        from pydantic import ValidationError
         from src.llm.prompt_builder import PromptBuilder
+        from src.schemas import QueryRewritingResponse
+
         self.version = None
         self.aplicado = False
         self.motivo_fallback = None
@@ -39,14 +41,15 @@ class QueryRewriter:
             self.version = builder.version
             mensajes = builder.build_messages()
             respuesta = self.llamadas.llamar(lambda: self.router.ask(mensajes, builder.parameters))
-            datos = json.loads(respuesta)
-            if not isinstance(datos, dict) or set(datos) != {"consulta"}:
-                raise ValueError("La respuesta debe contener únicamente el campo consulta.")
-            consulta = datos["consulta"]
-            if not isinstance(consulta, str) or not consulta.strip():
-                raise ValueError("La consulta reescrita debe ser un texto no vacío.")
+            # Pydantic valida el JSON y el contrato; también quita espacios
+            # exteriores antes de exigir al menos un carácter en consulta.
+            reescritura = QueryRewritingResponse.model_validate_json(respuesta)
             self.aplicado = True
-            return consulta.strip()
+            return reescritura.consulta
+        except ValidationError:
+            # No mostramos la respuesta del modelo dentro del mensaje de error.
+            self.motivo_fallback = "La respuesta no cumple el contrato: JSON con una consulta de texto no vacía y sin campos adicionales."
+            return pregunta
         except (ErrorAplicacion, OSError, ValueError, TypeError) as error:
             # Una llamada fallida o una salida inválida no cambia la consulta.
             self.motivo_fallback = str(error)
