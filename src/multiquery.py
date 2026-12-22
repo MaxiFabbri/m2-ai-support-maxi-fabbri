@@ -1,16 +1,11 @@
 """Genera consultas alternativas con M1 y fusiona sus búsquedas mediante RRF."""
 
 from pathlib import Path
-from time import perf_counter
-
-from pydantic import ValidationError
 
 from src.buscar_bm25 import buscar_bm25
 from src.buscar_chroma import buscar_por_vector, generar_vectores_preguntas
 from src.buscar_hibrida import combinar_resultados
-from src.errors import ErrorAplicacion
-from src.llm.call_handler import CallHandler
-from src.llm.prompt_builder import PromptBuilder
+from src.llm.query_generation import generar_consulta_validada
 from src.rrf import fusion_rrf
 from src.schemas import MultiQueryResponse
 
@@ -18,7 +13,6 @@ from src.schemas import MultiQueryResponse
 class MultiQueryGenerator:
     def __init__(self, router, archivo_prompt):
         self.router = router
-        self.llamadas = CallHandler(router.config)
         self.archivo_prompt = Path(archivo_prompt)
         self.version = None
         self.aplicado = False
@@ -31,37 +25,28 @@ class MultiQueryGenerator:
         self.aplicado = False
         self.motivo_fallback = None
         self.segundos = 0.0
-        if not isinstance(pregunta, str) or not pregunta.strip():
-            raise ValueError("La pregunta no puede estar vacía.")
-        inicio = perf_counter()
-        try:
-            builder = PromptBuilder(pregunta, self.archivo_prompt)
-            if not isinstance(builder.version, str) or not builder.version.strip():
-                raise ValueError("El prompt debe indicar version como texto no vacío.")
-            self.version = builder.version
-            mensajes = builder.build_messages()
-            respuesta = self.llamadas.llamar(lambda: self.router.ask(mensajes, builder.parameters))
-            variantes = MultiQueryResponse.model_validate_json(respuesta).consultas
+        resultado = generar_consulta_validada(
+            pregunta, self.router, self.archivo_prompt, MultiQueryResponse,
+            mensaje_contrato="La respuesta no cumple el contrato: consultas debe contener entre uno y tres textos no vacíos, sin campos adicionales.",
+        )
+        self.version = resultado["version"]
+        self.motivo_fallback = resultado["motivo_fallback"]
+        self.segundos = resultado["segundos"]
+        variantes = resultado["respuesta"]
+        if variantes is None:
+            return [pregunta]
 
-            consultas = [pregunta]
-            vistas = {" ".join(pregunta.split()).casefold()}
-            for variante in variantes:
-                clave = " ".join(variante.split()).casefold()
-                if clave not in vistas:
-                    vistas.add(clave)
-                    consultas.append(variante)
-            self.aplicado = len(consultas) > 1
-            if not self.aplicado:
-                self.motivo_fallback = "El modelo no generó variantes diferentes de la pregunta original."
-            return consultas
-        except ValidationError:
-            self.motivo_fallback = "La respuesta no cumple el contrato: consultas debe contener entre uno y tres textos no vacíos, sin campos adicionales."
-            return [pregunta]
-        except (ErrorAplicacion, OSError, ValueError, TypeError) as error:
-            self.motivo_fallback = str(error)
-            return [pregunta]
-        finally:
-            self.segundos = perf_counter() - inicio
+        consultas = [pregunta]
+        vistas = {" ".join(pregunta.split()).casefold()}
+        for variante in variantes.consultas:
+            clave = " ".join(variante.split()).casefold()
+            if clave not in vistas:
+                vistas.add(clave)
+                consultas.append(variante)
+        self.aplicado = len(consultas) > 1
+        if not self.aplicado:
+            self.motivo_fallback = "El modelo no generó variantes diferentes de la pregunta original."
+        return consultas
 
 
 def buscar_multiquery(consultas, coleccion, k=5, candidatos=20, constante=60, where=None):
