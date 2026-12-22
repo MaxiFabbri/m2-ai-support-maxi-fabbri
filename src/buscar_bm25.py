@@ -10,7 +10,13 @@ import math
 from itertools import zip_longest
 from pathlib import Path
 
+from chromadb.errors import ChromaError
+from dotenv import load_dotenv
+from openai import OpenAIError
+
 from src.bm25 import BM25
+from src.buscar_chroma import buscar_vectorial
+from src.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
 
 
@@ -58,25 +64,12 @@ def main():
     directorio = raiz / args.db_path
 
     try:
-        import chromadb
-        from chromadb.errors import ChromaError
-    except ImportError:
-        parser.exit(1, "Falta una dependencia. Ejecutá: python -m pip install -r requirements.txt\n")
-
-    try:
-        if not (directorio / "chroma.sqlite3").is_file():
-            raise ValueError(f"No hay una base Chroma en {directorio}. Cargá primero un índice con ingest.cargar_chroma.")
-        cliente = chromadb.PersistentClient(path=str(directorio))
-        coleccion = cliente.get_collection(args.collection, embedding_function=None)
+        coleccion = abrir_coleccion(args.collection, directorio)
         print(f"Colección: {coleccion.name} | Pregunta: {args.pregunta}")
         print(f"BM25: k1={args.k1} | b={args.b}")
         resultados = buscar_bm25(args.pregunta, coleccion, args.k, args.k1, args.b)
 
         if args.comparar_vectorial:
-            from dotenv import load_dotenv
-            from openai import OpenAIError
-            from src.buscar_chroma import buscar_vectorial
-
             load_dotenv(raiz / ".env")
             try:
                 vectoriales = buscar_vectorial(args.pregunta, coleccion, args.k)
@@ -99,8 +92,6 @@ def main():
             print(f"\nChunks con coincidencias: {len(resultados)}. Mayor puntaje BM25 significa mayor relevancia léxica.")
         if not resultados:
             print("BM25 no encontró coincidencias con las palabras útiles de la pregunta.")
-    except ImportError:
-        parser.exit(1, "Falta una dependencia para la comparación. Revisá requirements.txt y, para el modelo local, requirements-local.txt.\n")
     except (ChromaError, OSError, ValueError, TypeError, RuntimeError, ErrorAplicacion) as error:
         parser.exit(1, f"Error: {error}\n")
 

@@ -9,9 +9,16 @@ import json
 import os
 from pathlib import Path
 
+from chromadb.errors import ChromaError
+from dotenv import load_dotenv
+from openai import OpenAIError
+
 from src.buscar_hibrida import buscar_hibrida
+from src.chroma_db import abrir_coleccion
 from src.config import AppConfig
 from src.errors import ErrorAplicacion
+from src.llm.router import Router
+from src.registros.metrics_log import normalizar_usage
 from src.reranking_llm import ReRankerLLM
 
 
@@ -34,25 +41,12 @@ def main():
     directorio = raiz / args.db_path
 
     try:
-        import chromadb
-        from chromadb.errors import ChromaError
-        from dotenv import load_dotenv
-        from openai import OpenAIError
-        from src.llm.router import Router
-        from src.registros.metrics_log import normalizar_usage
-    except ImportError:
-        parser.exit(1, "Falta una dependencia de M1. Ejecutá: python -m pip install -r requirements-chatbot.txt\n")
-
-    try:
-        if not (directorio / "chroma.sqlite3").is_file():
-            raise ValueError(f"No hay una base Chroma en {directorio}. Cargá primero un índice con ingest.cargar_chroma.")
+        coleccion = abrir_coleccion(args.collection, directorio)
         load_dotenv(raiz / ".env")
         config = AppConfig(raiz / "config/config.toml")
         router = Router(config, provider=args.provider, model_id=args.model)
         router.stage = "reranking"
         reordenador = ReRankerLLM(router, raiz / args.prompt)
-        cliente = chromadb.PersistentClient(path=str(directorio))
-        coleccion = cliente.get_collection(args.collection, embedding_function=None)
         modelo = args.model or os.getenv(f"{router.primary.upper()}_MODEL_ID", "").strip()
         print(f"Colección: {coleccion.name} | Pregunta: {args.pregunta}")
         print(f"Re-ranking: {router.primary} | Modelo de chat: {modelo or '(sin configurar)'}")
@@ -84,8 +78,6 @@ def main():
             print(f"\nTexto:\n{chunk['texto']}")
             print("\nMetadatos:")
             print(json.dumps(chunk["metadatos"], ensure_ascii=False, indent=2))
-    except ImportError:
-        parser.exit(1, "Revisá requirements-chatbot.txt y, si la colección usa embeddings locales, requirements-local.txt.\n")
     except OpenAIError as error:
         parser.exit(1, f"OpenAI no pudo generar el embedding de la pregunta ({type(error).__name__}). Revisá clave, acceso al modelo y conexión.\n")
     except (ChromaError, OSError, ValueError, TypeError, RuntimeError, ErrorAplicacion) as error:

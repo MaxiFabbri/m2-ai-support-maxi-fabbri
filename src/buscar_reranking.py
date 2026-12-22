@@ -10,14 +10,17 @@ import os
 from pathlib import Path
 from time import perf_counter
 
+from chromadb.errors import ChromaError
+from dotenv import load_dotenv
+from openai import OpenAIError
+
 from src.buscar_hibrida import buscar_hibrida
+from src.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
 from src.reranking import MODELO_RERANK, ReRankerLocal
 
 
 def main():
-    from dotenv import load_dotenv
-
     raiz = Path(__file__).resolve().parents[1]
     load_dotenv(raiz / ".env")
     parser = argparse.ArgumentParser(description="Reordena candidatos de la búsqueda híbrida con un cross-encoder local.")
@@ -36,17 +39,7 @@ def main():
     directorio = raiz / args.db_path
 
     try:
-        import chromadb
-        from chromadb.errors import ChromaError
-        from openai import OpenAIError
-    except ImportError:
-        parser.exit(1, "Falta una dependencia. Ejecutá: python -m pip install -r requirements-local.txt\n")
-
-    try:
-        if not (directorio / "chroma.sqlite3").is_file():
-            raise ValueError(f"No hay una base Chroma en {directorio}. Cargá primero un índice con ingest.cargar_chroma.")
-        cliente = chromadb.PersistentClient(path=str(directorio))
-        coleccion = cliente.get_collection(args.collection, embedding_function=None)
+        coleccion = abrir_coleccion(args.collection, directorio)
         if coleccion.count() == 0:
             raise ValueError("La colección está vacía. Cargá primero un índice NPZ.")
 

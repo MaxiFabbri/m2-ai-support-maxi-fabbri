@@ -10,11 +10,11 @@ import os
 from pathlib import Path
 from time import perf_counter
 
-import chromadb
 from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
+from src.chroma_db import abrir_coleccion
 from src.config import AppConfig
 from src.errors import ErrorAplicacion
 from src.llm.router import Router
@@ -42,15 +42,12 @@ def main():
     directorio = raiz / args.db_path
 
     try:
-        if not (directorio / "chroma.sqlite3").is_file():
-            raise ValueError(f"No hay una base Chroma en {directorio}. Cargá primero un índice con ingest.cargar_chroma.")
+        coleccion = abrir_coleccion(args.collection, directorio)
         load_dotenv(raiz / ".env")
         config = AppConfig(raiz / "config/config.toml")
         router = Router(config, provider=args.provider, model_id=args.model)
         router.stage = "multiquery"
         generador = MultiQueryGenerator(router, raiz / args.prompt)
-        cliente = chromadb.PersistentClient(path=str(directorio))
-        coleccion = cliente.get_collection(args.collection, embedding_function=None)
         if coleccion.count() == 0:
             raise ValueError("La colección está vacía. Cargá primero un índice NPZ.")
         modelo = args.model or os.getenv(f"{router.primary.upper()}_MODEL_ID", "").strip()

@@ -8,8 +8,12 @@ import argparse
 from pathlib import Path
 
 import numpy as np
+from chromadb.errors import ChromaError
+from dotenv import load_dotenv
+from openai import OpenAIError
 
 from src.buscar_chroma import generar_vector_pregunta
+from src.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
 
 
@@ -87,19 +91,8 @@ def main():
     directorio = raiz / args.db_path
 
     try:
-        import chromadb
-        from chromadb.errors import ChromaError
-        from dotenv import load_dotenv
-        from openai import OpenAIError
-    except ImportError:
-        parser.exit(1, "Falta una dependencia. Ejecutá: python -m pip install -r requirements.txt\n")
-
-    try:
-        if not (directorio / "chroma.sqlite3").is_file():
-            raise ValueError(f"No hay una base Chroma en {directorio}. Cargá primero un índice con ingest.cargar_chroma.")
+        coleccion = abrir_coleccion(args.collection, directorio)
         load_dotenv(raiz / ".env")
-        cliente = chromadb.PersistentClient(path=str(directorio))
-        coleccion = cliente.get_collection(args.collection, embedding_function=None)
         print(f"Colección: {coleccion.name} | Pregunta: {args.pregunta}")
         exacto, chroma = comparar_busquedas(args.pregunta, coleccion, args.k)
 
@@ -114,8 +107,6 @@ def main():
         print(f"¿Mismos IDs, sin importar el orden? {'Sí' if set(ids_exacto) == set(ids_chroma) else 'No'}")
         print("Menor distancia significa mayor cercanía. Empates y redondeo pueden cambiar el orden.")
         print("Chroma usa una búsqueda aproximada: puede no recuperar todos los vecinos del ranking exacto.")
-    except ImportError:
-        parser.exit(1, "Para el modelo local, instalá sus dependencias: python -m pip install -r requirements-local.txt\n")
     except OpenAIError as error:
         parser.exit(1, f"OpenAI no pudo generar el embedding ({type(error).__name__}). Revisá clave, acceso al modelo y conexión.\n")
     except (ChromaError, OSError, ValueError, TypeError, RuntimeError, ErrorAplicacion) as error:

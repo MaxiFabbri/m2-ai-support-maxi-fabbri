@@ -9,12 +9,12 @@ import json
 import math
 from pathlib import Path
 
-import chromadb
 import tiktoken
 from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
+from src.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
 from src.llm.providers.local_provider import LocalProvider
 from src.llm.providers.openai_provider import OpenAIProvider
@@ -142,12 +142,8 @@ def main():
     directorio = raiz / args.db_path
 
     try:
-        if not (directorio / "chroma.sqlite3").is_file():
-            raise ValueError(f"No hay una base Chroma en {directorio}. Cargá primero un índice con ingest.cargar_chroma.")
+        coleccion = abrir_coleccion(args.collection, directorio)
         load_dotenv(raiz / ".env")
-        cliente = chromadb.PersistentClient(path=str(directorio))
-        # Abrimos una colección existente; este comando no crea colecciones.
-        coleccion = cliente.get_collection(args.collection, embedding_function=None)
         print(f"Colección: {coleccion.name} | Pregunta: {args.pregunta}")
         resultados = buscar_vectorial(args.pregunta, coleccion, args.k)
         print(f"\nChunks recuperados: {len(resultados)} | Menor distancia significa mayor cercanía.")

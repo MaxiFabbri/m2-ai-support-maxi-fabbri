@@ -8,8 +8,13 @@ import argparse
 import json
 from pathlib import Path
 
+from chromadb.errors import ChromaError
+from dotenv import load_dotenv
+from openai import OpenAIError
+
 from src.buscar_bm25 import buscar_bm25
 from src.buscar_chroma import buscar_vectorial
+from src.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
 from src.rrf import fusion_rrf
 
@@ -74,19 +79,8 @@ def main():
     directorio = raiz / args.db_path
 
     try:
-        import chromadb
-        from chromadb.errors import ChromaError
-        from dotenv import load_dotenv
-        from openai import OpenAIError
-    except ImportError:
-        parser.exit(1, "Falta una dependencia. Ejecutá: python -m pip install -r requirements.txt\n")
-
-    try:
-        if not (directorio / "chroma.sqlite3").is_file():
-            raise ValueError(f"No hay una base Chroma en {directorio}. Cargá primero un índice con ingest.cargar_chroma.")
+        coleccion = abrir_coleccion(args.collection, directorio)
         load_dotenv(raiz / ".env")
-        cliente = chromadb.PersistentClient(path=str(directorio))
-        coleccion = cliente.get_collection(args.collection, embedding_function=None)
         print(f"Colección: {coleccion.name} | Pregunta: {args.pregunta}")
         print(f"Hasta {args.candidatos} candidatos por buscador | Top final: {args.k} | Constante RRF: {args.rrf_constant}")
         resultados = buscar_hibrida(
@@ -105,8 +99,6 @@ def main():
             print("\nMetadatos:")
             print(json.dumps(chunk["metadatos"], ensure_ascii=False, indent=2))
         print(f"\nChunks recuperados: {len(resultados)}")
-    except ImportError:
-        parser.exit(1, "Para el modelo local, instalá sus dependencias: python -m pip install -r requirements-local.txt\n")
     except OpenAIError as error:
         parser.exit(1, f"OpenAI no pudo generar el embedding ({type(error).__name__}). Revisá clave, acceso al modelo y conexión.\n")
     except (ChromaError, OSError, ValueError, TypeError, RuntimeError, ErrorAplicacion) as error:

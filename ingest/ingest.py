@@ -57,43 +57,12 @@ def guardar_chunks(chunks, destino):
             archivo.write(json.dumps(chunk, ensure_ascii=False) + "\n")
 
 
-# Los embeddings se preparan por separado en ingest/embeddings.py.
-# Indexación: etapa posterior, todavía desactivada.
-# def indexar_chunks(chunks, vectores, carpeta_db, coleccion, modelo):
-#     """Reconstruye solo la colección seleccionada; conserva las demás."""
-#     import chromadb
-#
-#     # Recibirá los vectores ya generados por la etapa de embeddings.
-#     cliente = chromadb.PersistentClient(path=str(carpeta_db))
-#     if coleccion in {item.name for item in cliente.list_collections()}:
-#         cliente.delete_collection(coleccion)
-#     indice = cliente.create_collection(
-#         name=coleccion,
-#         embedding_function=None,
-#         configuration={"hnsw": {"space": "cosine"}},
-#         metadata={"embedding_model": modelo, "tokenizer": "cl100k_base"},
-#     )
-#     for inicio in range(0, len(chunks), 100):
-#         lote = chunks[inicio:inicio + 100]
-#         indice.add(
-#             ids=[chunk["id"] for chunk in lote],
-#             documents=[chunk["text"] for chunk in lote],
-#             # Chroma no admite valores null: se omiten los campos desconocidos.
-#             metadatas=[{k: v for k, v in chunk["metadatos"].items() if v is not None} for chunk in lote],
-#             embeddings=vectores[inicio:inicio + 100],
-#         )
-#     return indice.count()
-#
-
 def main():
     parser = argparse.ArgumentParser(description="Ingesta del corpus de Nubbix.")
     parser.add_argument("--strategy", choices=["sections", "fixed"], required=True)
     parser.add_argument("--chunk-size", type=int, default=120, help="Tokens por ventana fija (default: 120).")
     parser.add_argument("--overlap", type=int, default=30, help="Tokens compartidos entre ventanas fijas (default: 30).")
     parser.add_argument("--corpus-dir", type=Path, default=Path("data/corpus"))
-    # parser.add_argument("--db-dir", type=Path, default=Path("data/chroma"))
-    # parser.add_argument("--model", choices=["text-embedding-3-small", "text-embedding-3-large"], default="text-embedding-3-small")
-    # parser.add_argument("--dry-run", action="store_true", help="Exporta chunks sin llamar a OpenAI ni modificar Chroma.")
     args = parser.parse_args()
 
     print(f"Corpus: {args.corpus_dir} | Estrategia: {args.strategy} | Chunk-size: {args.chunk_size} | Overlap: {args.overlap}")
@@ -131,17 +100,6 @@ def main():
         if len(chunks) < 20:
             print("Aviso: la consigna exige al menos 20 chunks con alguna de las dos estrategias.")
         print("Chunking terminado: los archivos JSONL están listos para revisar.")
-
-        # Etapa posterior: generación de embeddings e indexación (desactivada).
-        # if args.dry_run:
-        #     print("Dry run terminado: sin llamadas a la API ni cambios en el índice.")
-        #     return
-        #
-        # from dotenv import load_dotenv
-        #
-        # load_dotenv(RAIZ / ".env")
-        # cantidad = indexar_chunks(chunks, vectores, RAIZ / args.db_dir, coleccion, args.model)
-        # print(f"Índice persistido: {coleccion} | {cantidad} chunks | Modelo: {args.model}")
     except (OSError, ValueError) as error:
         parser.exit(1, f"Error: {error}\n")
 
