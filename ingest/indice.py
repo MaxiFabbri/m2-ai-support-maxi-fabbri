@@ -1,16 +1,25 @@
-"""Lee índices NumPy y guarda embeddings de un JSONL como NPZ, sin llamar a APIs.
+"""Lectura, escritura y nombres de los índices NPZ, sin llamar a APIs."""
 
-Ejemplo desde la raíz:
-python -m ingest.indice data/embeddings/nubbix_sections.jsonl
-"""
-
-import argparse
 import json
+import re
 from pathlib import Path
 
 import numpy as np
 
-from src.archivos_jsonl import cargar_chunks
+
+def siguiente_indice(archivo):
+    """Elige un nombre libre: archivo.npz, archivo_v2.npz, archivo_v3.npz...
+
+    El sufijo cuenta archivos del índice, no la versión de un documento.
+    """
+    destino = Path(archivo)
+    coincidencia = re.fullmatch(r"(.+)_v(\d+)", destino.stem)
+    nombre = coincidencia.group(1) if coincidencia else destino.stem
+    numero = int(coincidencia.group(2)) if coincidencia else 1
+    while destino.exists():
+        numero += 1
+        destino = destino.with_name(f"{nombre}_v{numero}{destino.suffix}")
+    return destino
 
 
 def cargar_indice(archivo):
@@ -37,11 +46,8 @@ def cargar_indice(archivo):
     return indice
 
 
-def guardar_indice_npz(chunks, archivo, *, sobrescribir=True):
-    """Cada posición conecta un vector con su ID, texto y metadatos.
-
-    sobrescribir=False conserva cualquier archivo que ya exista en el destino.
-    """
+def guardar_indice_npz(chunks, archivo):
+    """Guarda vectores, IDs, textos y metadatos sin sobrescribir archivos."""
     if not chunks:
         raise ValueError("No hay chunks para guardar en el índice.")
 
@@ -83,7 +89,7 @@ def guardar_indice_npz(chunks, archivo, *, sobrescribir=True):
     destino.parent.mkdir(parents=True, exist_ok=True)
 
     # Un solo archivo contiene todos estos arrays, identificados por su nombre.
-    with destino.open("wb" if sobrescribir else "xb") as salida:
+    with destino.open("xb") as salida:
         np.savez(
             salida,
             vectores=vectores,
@@ -92,31 +98,7 @@ def guardar_indice_npz(chunks, archivo, *, sobrescribir=True):
             metadatos=metadatos,
             modelo=np.array(modelo),
             # Conserva proveedor, ventana local y normalización para comparar.
-            # Los JSONL anteriores, sin este campo, se guardan con {}.
+            # Los registros anteriores, sin este campo, se guardan con {}.
             embedding_config=np.array(config_json),
         )
     print(f"{destino} · {vectores.shape[0]} vectores de {vectores.shape[1]} dimensiones · modelo {modelo}")
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Guarda un JSONL de embeddings como índice .npz.")
-    parser.add_argument("archivo", type=Path, help="JSONL con los embeddings ya generados.")
-    parser.add_argument("--output", type=Path, help="Destino; por defecto data/indices/<nombre>.npz.")
-    args = parser.parse_args()
-    raiz = Path(__file__).resolve().parents[1]
-    entrada = raiz / args.archivo
-    destino = raiz / args.output if args.output else raiz / "data/indices" / f"{entrada.stem}.npz"
-    if entrada.resolve() == destino.resolve():
-        parser.error("El destino debe ser distinto del JSONL original.")
-
-    try:
-        chunks = cargar_chunks(entrada)
-        guardar_indice_npz(chunks, destino)
-    except KeyError as error:
-        parser.exit(1, f"Error: falta el campo {error} en un chunk. Usá el JSONL de data/embeddings/, que ya contiene los vectores.\n")
-    except (OSError, ValueError, TypeError) as error:
-        parser.exit(1, f"Error: {error}\n")
-
-
-if __name__ == "__main__":
-    main()

@@ -1,6 +1,6 @@
 """Etapa de embeddings, independiente del chunking y de cualquier proveedor.
 
-Flujo: cargar_chunks -> generar_embeddings -> guardar_jsonl y guardar_indice_npz.
+Flujo: cargar_chunks -> generar_embeddings -> guardar_indice_npz.
 El comando permite elegir OpenAI o un modelo local de Sentence Transformers.
 Ejemplo: python -m ingest.embeddings data/chunks/nubbix_sections.jsonl
 """
@@ -16,8 +16,8 @@ from time import perf_counter
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from ingest.indice import guardar_indice_npz
-from src.archivos_jsonl import cargar_chunks, guardar_jsonl
+from ingest.indice import guardar_indice_npz, siguiente_indice
+from src.archivos_jsonl import cargar_chunks
 from src.embeddings import preparar_generador_embeddings, validar_config_embedding
 from src.errors import ErrorAplicacion
 
@@ -64,12 +64,11 @@ def generar_embeddings(chunks, generar_vectores, modelo, tamano_lote=16):
 
 
 def main():
-    """Genera embeddings con el proveedor elegido y guarda JSONL y NPZ."""
+    """Genera embeddings con el proveedor elegido y guarda solo el NPZ."""
     raiz = Path(__file__).resolve().parents[1]
     load_dotenv(raiz / ".env")
     parser = argparse.ArgumentParser(description="Genera embeddings de un JSONL de chunks con OpenAI o un modelo local.")
     parser.add_argument("archivo", type=Path, help="JSONL creado por el comando de chunking.")
-    parser.add_argument("--output", type=Path, help="Destino JSONL; por defecto incluye corpus, proveedor y modelo en data/embeddings/. El NPZ usa el mismo nombre en data/indices/.")
     parser.add_argument("--provider", choices=["openai", "local"], help="Reemplaza EMBEDDING_PROVIDER de config/config.toml para esta ejecución.")
     parser.add_argument("--model", help="Modelo; por defecto se lee la variable del proveedor en .env.")
     parser.add_argument("--max-seq-length", type=int, help="Solo local: ventana de entrada en tokens; por defecto se lee config/config.toml (128).")
@@ -106,18 +105,14 @@ def main():
         nombre_salida = f"{entrada.stem}_{nombre_proveedor}_{nombre_modelo}"
         if nombre_proveedor == "local":
             nombre_salida += f"_len{max_seq_length}"
-        salida = raiz / args.output if args.output else raiz / "data/embeddings" / f"{nombre_salida}.jsonl"
-        salida_npz = raiz / "data/indices" / f"{salida.stem}.npz"
-        if salida.suffix.lower() != ".jsonl":
-            raise ValueError("El archivo de salida de --output debe tener extensión .jsonl.")
-        if entrada.resolve() == salida.resolve():
-            raise ValueError("La salida debe ser distinta del JSONL original de chunks.")
+        salida_npz = siguiente_indice(raiz / "data/indices" / f"{nombre_salida}.npz")
 
         chunks = cargar_chunks(entrada)
         print(f"Proveedor: {nombre_proveedor} | Modelo: {modelo} | Chunks: {len(chunks)}")
+        print(f"NPZ de salida: {salida_npz}")
         generar_vectores = preparar_generador_embeddings(modelo, config_embedding, [chunk["text"] for chunk in chunks])
         if nombre_proveedor == "local":
-            print("El JSONL y el NPZ conservan el texto completo, aunque el vector represente solo el inicio si se trunca.")
+            print("El NPZ conserva el texto completo, aunque el vector represente solo el inicio si se trunca.")
 
         # El tiempo mide la generación, sin incluir la carga/descarga del modelo.
         inicio = perf_counter()
@@ -128,9 +123,6 @@ def main():
         print(f"{len(resultado)} vectores de {len(resultado[0]['embedding'])} dimensiones | Generación: {segundos:.2f} s")
         if nombre_proveedor == "local":
             print("Costo por llamada a API: 0 (ejecución local).")
-        # Ambos archivos usan el mismo resultado: los vectores se generan una vez.
-        guardar_jsonl(resultado, salida)
-        print(f"Embeddings guardados: {salida}")
         guardar_indice_npz(resultado, salida_npz)
     except (OSError, ValueError, ErrorAplicacion) as error:
         parser.exit(1, f"Error: {error}\n")

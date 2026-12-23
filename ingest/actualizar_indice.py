@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 from openai import OpenAIError
 
 from ingest.embeddings import generar_embeddings
-from ingest.indice import cargar_indice, guardar_indice_npz
+from ingest.indice import cargar_indice, guardar_indice_npz, siguiente_indice
 from src.archivos_jsonl import cargar_chunks
 from src.embeddings import preparar_generador_embeddings, validar_config_embedding
 from src.errors import ErrorAplicacion
@@ -48,7 +48,7 @@ def validar_chunks(chunks, *, exigir_hash):
     return por_id
 
 
-def actualizar_indice(archivo_anterior, archivo_chunks, destino, tamano_lote=16):
+def actualizar_indice(archivo_anterior, archivo_chunks, tamano_lote=16):
     """Guarda otra versión completa; reemplaza solo los documentos del JSONL.
 
     Dentro de esos documentos, los IDs que ya no aparecen se retiran del nuevo
@@ -56,15 +56,13 @@ def actualizar_indice(archivo_anterior, archivo_chunks, destino, tamano_lote=16)
     """
     anterior = Path(archivo_anterior).resolve()
     entrada = Path(archivo_chunks).resolve()
-    destino = Path(destino).resolve()
-    if destino.suffix.lower() != ".npz" or destino in (anterior, entrada):
-        raise ValueError("El destino debe ser otro archivo con extensión .npz.")
-    if destino.exists():
-        raise ValueError("El destino ya existe. Elegí otro nombre para conservarlo.")
+    if anterior.suffix.lower() != ".npz":
+        raise ValueError("El índice anterior debe tener extensión .npz.")
     if type(tamano_lote) is not int or not 1 <= tamano_lote <= 32:
         raise ValueError("El tamaño del lote debe estar entre 1 y 32.")
 
     indice = cargar_indice(anterior)
+    destino = siguiente_indice(anterior)
     modelo = str(indice["modelo"].item())
     if "embedding_config" not in indice or indice["embedding_config"].size != 1:
         raise ValueError("El NPZ anterior debe indicar embedding_config.")
@@ -120,6 +118,7 @@ def actualizar_indice(archivo_anterior, archivo_chunks, destino, tamano_lote=16)
             }
 
     print(f"Modelo del NPZ anterior: {modelo} | Proveedor: {configuracion['provider']}")
+    print(f"NPZ de salida: {destino}")
     print(f"Chunks nuevos: {nuevos_ids} | Texto modificado: {modificados}")
     print(f"Solo metadatos: {solo_metadatos} | Sin cambios en el documento: {sin_cambios}")
     print(f"Chunks retirados del nuevo NPZ: {eliminados}")
@@ -136,7 +135,7 @@ def actualizar_indice(archivo_anterior, archivo_chunks, destino, tamano_lote=16)
             resultado[chunk["id"]] = {**chunk, "embedding_config": configuracion}
 
     # La creación exclusiva también protege el destino si apareció durante la generación.
-    guardar_indice_npz(list(resultado.values()), destino, sobrescribir=False)
+    guardar_indice_npz(list(resultado.values()), destino)
     print(f"Vectores reutilizados: {len(resultado) - len(pendientes)}")
     print(f"El NPZ anterior se conserva: {anterior}")
 
@@ -145,13 +144,12 @@ def main():
     parser = argparse.ArgumentParser(description="Crea un NPZ completo nuevo reutilizando los vectores anteriores.")
     parser.add_argument("indice", type=Path, help="NPZ anterior con modelo y embedding_config.")
     parser.add_argument("chunks", type=Path, help="JSONL con todos los chunks de cada documento a actualizar.")
-    parser.add_argument("--output", type=Path, required=True, help="NPZ nuevo; no debe existir.")
     parser.add_argument("--batch-size", type=int, default=16, help="Chunks por lote, entre 1 y 32 (default: 16).")
     args = parser.parse_args()
     raiz = Path(__file__).resolve().parents[1]
     try:
         load_dotenv(raiz / ".env")
-        actualizar_indice(raiz / args.indice, raiz / args.chunks, raiz / args.output, args.batch_size)
+        actualizar_indice(raiz / args.indice, raiz / args.chunks, tamano_lote=args.batch_size)
     except OpenAIError as error:
         parser.exit(1, f"OpenAI no pudo generar los embeddings ({type(error).__name__}). Revisá clave, acceso al modelo y conexión.\n")
     except (OSError, ValueError, TypeError, RuntimeError, ErrorAplicacion) as error:

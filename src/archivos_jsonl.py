@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def cargar_chunks(archivo):
-    """Lee chunks con o sin embeddings, valida su texto y conserva su orden."""
+    """Lee los chunks, valida su texto y conserva su orden."""
     chunks = []
     with Path(archivo).open(encoding="utf-8-sig") as entrada:
         for numero, linea in enumerate(entrada, start=1):

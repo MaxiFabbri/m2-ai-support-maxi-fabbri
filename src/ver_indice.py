@@ -34,7 +34,7 @@ def mostrar_chunk(indice, posicion, valores=10, vector_completo=False):
 
 def main():
     parser = argparse.ArgumentParser(description="Abre un índice NPZ y muestra sus chunks por consola.")
-    parser.add_argument("archivo", type=Path, help="Archivo .npz creado con ingest.indice.")
+    parser.add_argument("archivo", type=Path, help="NPZ generado por la ingesta o la actualización del índice.")
     seleccion = parser.add_mutually_exclusive_group()
     seleccion.add_argument("--chunk", type=int, default=0, help="Posición del chunk; comienza en 0 (default: 0).")
     seleccion.add_argument("--todos", action="store_true", help="Mostrar todos los chunks.")
