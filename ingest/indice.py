@@ -37,8 +37,11 @@ def cargar_indice(archivo):
     return indice
 
 
-def guardar_indice_npz(chunks, archivo):
-    """Cada posición conecta un vector con su ID, texto y metadatos."""
+def guardar_indice_npz(chunks, archivo, *, sobrescribir=True):
+    """Cada posición conecta un vector con su ID, texto y metadatos.
+
+    sobrescribir=False conserva cualquier archivo que ya exista en el destino.
+    """
     if not chunks:
         raise ValueError("No hay chunks para guardar en el índice.")
 
@@ -72,6 +75,7 @@ def guardar_indice_npz(chunks, archivo):
         chunk.get("embedding_config", {}) != configuracion for chunk in chunks
     ):
         raise ValueError("Todos los embeddings deben usar la misma configuración.")
+    config_json = json.dumps(configuracion, ensure_ascii=False, allow_nan=False)
 
     destino = Path(archivo)
     if destino.suffix.lower() != ".npz":
@@ -79,17 +83,18 @@ def guardar_indice_npz(chunks, archivo):
     destino.parent.mkdir(parents=True, exist_ok=True)
 
     # Un solo archivo contiene todos estos arrays, identificados por su nombre.
-    np.savez(
-        destino,
-        vectores=vectores,
-        ids=ids,
-        textos=textos,
-        metadatos=metadatos,
-        modelo=np.array(modelo),
-        # Conserva proveedor, ventana local y normalización para comparar.
-        # Los JSONL anteriores, sin este campo, se guardan con {}.
-        embedding_config=np.array(json.dumps(configuracion, ensure_ascii=False, allow_nan=False)),
-    )
+    with destino.open("wb" if sobrescribir else "xb") as salida:
+        np.savez(
+            salida,
+            vectores=vectores,
+            ids=ids,
+            textos=textos,
+            metadatos=metadatos,
+            modelo=np.array(modelo),
+            # Conserva proveedor, ventana local y normalización para comparar.
+            # Los JSONL anteriores, sin este campo, se guardan con {}.
+            embedding_config=np.array(config_json),
+        )
     print(f"{destino} · {vectores.shape[0]} vectores de {vectores.shape[1]} dimensiones · modelo {modelo}")
 
 
