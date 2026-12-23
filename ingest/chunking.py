@@ -126,6 +126,8 @@ def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30, *, version
             "version": version,
             "vigente_desde": vigente_desde,
             "hash_doc": hash_doc,
+            # Usa el texto exacto del chunk, incluidos sus encabezados.
+            "hash_chunk": hashlib.sha256(contenido.encode("utf-8")).hexdigest()[:12],
             "estrategia": "seccion" if strategy == "sections" else "fijo",
             "seccion": seccion,
             "titulo": titulo,
