@@ -1,7 +1,7 @@
 """Actualiza Chroma desde un JSONL, generando solo los embeddings necesarios.
 
 Ejemplo desde la raíz:
-python -m ingest.actualizar_chroma data/chunks/finance_processes_v2_sections.jsonl --collection nubbix_openai_sections
+python -m ingest.actualizar_chroma data/chunks/nubbix_sections.jsonl --collection nubbix_openai_sections
 """
 
 import argparse

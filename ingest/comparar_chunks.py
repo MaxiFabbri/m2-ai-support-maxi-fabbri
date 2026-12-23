@@ -1,7 +1,7 @@
 """Compara una nueva versión de un documento con Chroma, sin guardar cambios.
 
 Ejemplo desde la raíz:
-python -m ingest.comparar_chunks data/actualizaciones/finance_processes_v2.md --doc finance_processes --collection nubbix_openai_sections --version 2
+python -m ingest.comparar_chunks data/corpus/finance_processes.md --doc finance_processes --collection nubbix_openai_sections --version 1
 """
 
 import argparse
