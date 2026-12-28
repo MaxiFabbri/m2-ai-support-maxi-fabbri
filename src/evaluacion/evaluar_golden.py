@@ -22,7 +22,7 @@ from src.errors import ErrorAplicacion
 from src.evaluacion.faithfulness import JuezFaithfulness, resumir_faithfulness
 from src.evaluacion.metricas_retrieval import metricas, resumir_metricas, validar_evidencia
 from src.evaluacion.relevancia_correctitud import (
-    JuezRelevanciaCorrectitud, preparar_referencia, resumir_relevancia_correctitud,
+    JuezRelevanciaCorrectitud, resumir_relevancia_correctitud,
 )
 from src.llm.generation import GeneradorRespuestas
 from src.llm.router import Router
@@ -43,14 +43,14 @@ INDICADORES_GENERACION = (
 )
 INDICADORES_CALIDAD = (
     ("relevancia", "Relevancia@k", ".2f", "Promedio de 1 a 5 de cuánto responde la respuesta a la pregunta."),
-    ("correctitud", "Correctitud@k", ".2f", "Promedio de 1 a 5 de la concordancia con las evidencias del golden."),
+    ("correctitud", "Correctitud@k", ".2f", "Promedio de 1 a 5 de la concordancia con la respuesta de referencia del golden."),
     ("evaluables", "Evaluables", "d", "Casos con ambos puntajes válidos, incluidas las abstenciones evaluadas."),
     ("errores", "Errores", "d", "Fallos de generación o del juez de relevancia/correctitud; se excluyen de sus promedios."),
 )
 
 
 def cargar_golden(archivo):
-    """Cada grupo de evidencia contiene una o más frases alternativas."""
+    """Lee el formato del golden; cada grupo de evidencia contiene frases alternativas."""
     consultas = []
     ids = set()
     with Path(archivo).open(encoding="utf-8-sig") as entrada:
@@ -63,18 +63,28 @@ def cargar_golden(archivo):
                 raise ValueError(f"JSON inválido en la línea {numero} del golden.") from error
             if not isinstance(consulta, dict) or any(
                 not isinstance(consulta.get(campo), str) or not consulta[campo].strip()
-                for campo in ("id", "pregunta")
+                for campo in ("id", "tipo", "pregunta", "respuesta_referencia")
             ):
-                raise ValueError(f"La línea {numero} debe tener id y pregunta con contenido.")
+                raise ValueError(f"La línea {numero} debe tener id, tipo, pregunta y respuesta_referencia con contenido.")
             if consulta["id"] in ids:
                 raise ValueError(f"ID repetido en el golden: {consulta['id']}.")
-            fuera_base = consulta.get("fuera_base", False)
-            if type(fuera_base) is not bool:
-                raise ValueError(f"fuera_base de {consulta['id']} debe ser true o false.")
-            tipo = consulta.get("tipo", "sin_tipo")
-            if not isinstance(tipo, str) or not tipo.strip():
-                raise ValueError(f"El tipo de {consulta['id']} debe ser un texto no vacío.")
-            if not fuera_base:
+            fuera_de_base = consulta.get("fuera_de_base")
+            if type(fuera_de_base) is not bool:
+                raise ValueError(f"fuera_de_base de {consulta['id']} debe ser true o false.")
+            hechos = consulta.get("hechos_clave")
+            if not isinstance(hechos, list) or any(
+                not isinstance(hecho, str) or not hecho.strip() for hecho in hechos
+            ) or (not fuera_de_base and not hechos):
+                raise ValueError(f"hechos_clave de {consulta['id']} debe ser una lista de textos; solo puede estar vacía fuera de base.")
+            hard_negative = consulta.get("hard_negative")
+            if not isinstance(hard_negative, str) or (
+                consulta["tipo"] == "hard_negative" and not hard_negative.strip()
+            ):
+                raise ValueError(f"hard_negative de {consulta['id']} debe ser un texto con contenido para ese tipo de caso.")
+            if fuera_de_base:
+                if consulta.get("evidencia") != []:
+                    raise ValueError(f"La evidencia de {consulta['id']} debe estar vacía por ser fuera de base.")
+            else:
                 try:
                     validar_evidencia(consulta.get("evidencia"))
                 except ValueError as error:
@@ -120,14 +130,13 @@ def evaluar_golden(
     """Prepara BM25 una vez y reutiliza los rankings para todos los k.
 
     where aplica el mismo prefiltro a BM25 y a la búsqueda vectorial.
-    Las preguntas con fuera_base=true se excluyen de estas métricas.
+    Las preguntas con fuera_de_base=true solo se excluyen de retrieval.
     Cada combinación de pregunta, buscador y k genera una sola respuesta.
     Faithfulness recibe sus chunks; relevancia/correctitud recibe la pregunta
     y la referencia del golden. Los dos jueces usan la misma respuesta, sin caché.
     """
-    consultas = [consulta for consulta in consultas if not consulta.get("fuera_base", False)]
     if not consultas:
-        raise ValueError("El golden no contiene consultas dentro de la base para evaluar.")
+        raise ValueError("El golden no contiene consultas para evaluar.")
     if not valores_k or any(type(k) is not int or k <= 0 for k in valores_k):
         raise ValueError("Los valores de k deben ser enteros mayores que cero.")
     valores_k = sorted(set(valores_k))
@@ -141,7 +150,7 @@ def evaluar_golden(
     for numero, consulta in enumerate(consultas, start=1):
         print(f"\n[{numero}/{len(consultas)}] {consulta['id']}")
         pregunta = consulta["pregunta"]
-        referencia = preparar_referencia(consulta["evidencia"])
+        referencia = consulta["respuesta_referencia"]
         bm25 = buscar_bm25_preparado(pregunta, preparado_bm25, k=candidatos)
         # Esta es la única generación del embedding para esta pregunta.
         vectorial = buscar_vectorial(pregunta, coleccion, k=candidatos, where=where)
@@ -150,12 +159,17 @@ def evaluar_golden(
         for k in valores_k:
             for nombre, resultados in rankings.items():
                 contexto = resultados[:k]
+                puntajes_retrieval = (
+                    metricas(contexto, consulta["evidencia"], k)
+                    if not consulta["fuera_de_base"] else {}
+                )
                 print(f"  {nombre} | k={k}: generación y evaluación con los dos jueces")
                 evaluaciones.append({
                     "id": consulta["id"], "pregunta": pregunta,
-                    "tipo": consulta.get("tipo", "sin_tipo"), "buscador": nombre, "k": k,
+                    "tipo": consulta["tipo"], "buscador": nombre, "k": k,
+                    "fuera_de_base": consulta["fuera_de_base"],
                     "ids_recuperados": [chunk["id"] for chunk in contexto],
-                    **metricas(contexto, consulta["evidencia"], k),
+                    **puntajes_retrieval,
                     **generar_y_evaluar(pregunta, contexto, referencia, generador, juez, juez_calidad),
                 })
     return evaluaciones
@@ -172,9 +186,9 @@ def mostrar_tabla(evaluaciones, k, indicadores, resumir):
     print("-" * len(encabezado))
     for nombre in ("bm25", "vectorial", "hibrida"):
         filas = [fila for fila in evaluaciones if fila["k"] == k and fila["buscador"] == nombre]
-        resumen = resumir(filas)
+        resumen = resumir(filas) if filas else {}
         valores = [
-            format(resumen[clave], formato) if resumen[clave] is not None else "—"
+            format(resumen[clave], formato) if resumen.get(clave) is not None else "—"
             for clave, _, formato, _ in indicadores
         ]
         print(f"{nombre:<12}{len(filas):>10}" + "".join(
@@ -184,9 +198,10 @@ def mostrar_tabla(evaluaciones, k, indicadores, resumir):
 
 def mostrar_resumen(evaluaciones, valores_k):
     """Separa retrieval, fidelidad al contexto y calidad contra el golden."""
+    retrieval = [fila for fila in evaluaciones if not fila["fuera_de_base"]]
     for k in valores_k:
         print(f"\nk = {k} | Retrieval")
-        mostrar_tabla(evaluaciones, k, INDICADORES, resumir_metricas)
+        mostrar_tabla(retrieval, k, INDICADORES, resumir_metricas)
         print(f"\nk = {k} | Generación y fidelidad")
         mostrar_tabla(evaluaciones, k, INDICADORES_GENERACION, resumir_faithfulness)
         print(f"\nk = {k} | Relevancia y correctitud (escala de 1 a 5)")
@@ -203,10 +218,11 @@ def mostrar_resumen(evaluaciones, valores_k):
             print(f"    {titulo}: {descripcion}")
     print("Faithfulness: Evaluables + No evaluables + Errores = Preguntas.")
     print("Relevancia/correctitud: Evaluables + Errores = Preguntas. — indica que no hay puntajes válidos para promediar.")
-    print("Los promedios usan las preguntas evaluadas, sin incluir las marcadas fuera_base=true.")
+    print("Retrieval excluye las preguntas con fuera_de_base=true, porque no tienen evidencia válida.")
+    print("Generación y jueces incluyen todas las preguntas, también las que requieren abstenerse.")
     print("Retrieval compara frases de evidencia, normalizando espacios, mayúsculas y marcas Markdown simples.")
     print("Faithfulness usa un LLM como juez sobre la respuesta y exactamente los chunks usados para generarla.")
-    print("Relevancia/correctitud compara la misma respuesta con la pregunta y las evidencias del golden, conservando sus alternativas.")
+    print("Relevancia/correctitud compara la misma respuesta con la pregunta y respuesta_referencia del golden.")
     errores = sorted({
         fila[campo] for fila in evaluaciones
         for campo in ("error_generacion", "error_faithfulness", "error_relevancia_correctitud")
@@ -256,13 +272,13 @@ def main():
             generador=generador, juez=juez, juez_calidad=juez_calidad,
         )
         datos_coleccion = coleccion.metadata or {}
-        excluidas = sum(consulta.get("fuera_base", False) for consulta in consultas)
+        fuera_de_base = sum(consulta["fuera_de_base"] for consulta in consultas)
         print("\n=== RESUMEN DE EVALUACIÓN DEL GOLDEN ===")
         print(f"Colección: {coleccion.name} | Estrategia: {datos_coleccion.get('estrategia', 'sin indicar')}")
         print(f"Modelo de embeddings: {datos_coleccion.get('modelo', 'sin indicar')}")
         print(f"NPZ de origen: {datos_coleccion.get('indice', 'sin indicar')}")
         print(f"Golden: {args.archivo}")
-        print(f"Preguntas: {len(consultas) - excluidas} evaluadas | {excluidas} excluidas | {len(consultas)} totales")
+        print(f"Preguntas: {len(consultas)} totales | {len(consultas) - fuera_de_base} con evidencia | {fuera_de_base} fuera de base")
         print(f"Candidatos por buscador: {args.candidatos} | Constante RRF: {args.rrf_constant}")
         for etiqueta, componente in (
             ("Generador", generador),
