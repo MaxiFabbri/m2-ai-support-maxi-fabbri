@@ -26,6 +26,9 @@ data/indices/
 # Gráficos generados a partir de los embeddings
 data/figures/
 
+# Resultados detallados de la evaluación del golden dataset
+data/evaluaciones/
+
 # Registros generados por la infraestructura del chatbot
 logs/
 data/metrics.jsonl

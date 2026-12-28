@@ -6,9 +6,7 @@ python -m src.evaluacion.evaluar_golden --collection nubbix_openai_sections
 
 import argparse
 import json
-import re
 from pathlib import Path
-from statistics import mean
 
 from chromadb.errors import ChromaError
 from dotenv import load_dotenv
@@ -17,8 +15,10 @@ from openai import OpenAIError
 from src.busqueda.buscar_bm25 import buscar_bm25_preparado, preparar_bm25
 from src.busqueda.buscar_chroma import buscar_vectorial
 from src.busqueda.buscar_hibrida import combinar_resultados
+from src.datos.archivos_jsonl import guardar_jsonl
 from src.datos.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
+from src.evaluacion.metricas_retrieval import metricas, resumir_metricas, validar_evidencia
 
 
 def cargar_golden(archivo):
@@ -40,14 +40,17 @@ def cargar_golden(archivo):
                 raise ValueError(f"La línea {numero} debe tener id y pregunta con contenido.")
             if consulta["id"] in ids:
                 raise ValueError(f"ID repetido en el golden: {consulta['id']}.")
-            evidencia = consulta.get("evidencia")
-            if not isinstance(evidencia, list) or not evidencia or any(
-                not isinstance(grupo, list) or not grupo or any(
-                    not isinstance(frase, str) or not normalizar_texto(frase) for frase in grupo
-                )
-                for grupo in evidencia
-            ):
-                raise ValueError(f"La evidencia de {consulta['id']} debe ser una lista de listas de frases no vacías.")
+            fuera_base = consulta.get("fuera_base", False)
+            if type(fuera_base) is not bool:
+                raise ValueError(f"fuera_base de {consulta['id']} debe ser true o false.")
+            tipo = consulta.get("tipo", "sin_tipo")
+            if not isinstance(tipo, str) or not tipo.strip():
+                raise ValueError(f"El tipo de {consulta['id']} debe ser un texto no vacío.")
+            if not fuera_base:
+                try:
+                    validar_evidencia(consulta.get("evidencia"))
+                except ValueError as error:
+                    raise ValueError(f"Evidencia inválida en {consulta['id']}: {error}") from error
             ids.add(consulta["id"])
             consultas.append(consulta)
     if not consultas:
@@ -55,40 +58,15 @@ def cargar_golden(archivo):
     return consultas
 
 
-def normalizar_texto(texto):
-    """Ignora mayúsculas, espacios repetidos y marcas Markdown simples."""
-    texto = re.sub(r"[*`]", "", texto)
-    return re.sub(r"\s+", " ", texto).strip().lower()
-
-
-def cubre(texto, alternativas):
-    """Una evidencia se cubre si alguna frase alternativa aparece en el chunk."""
-    texto = normalizar_texto(texto)
-    return any(normalizar_texto(frase) in texto for frase in alternativas)
-
-
-def metricas(resultados, evidencia, k):
-    """Recall mide cobertura de evidencias, no la cantidad de IDs coincidentes."""
-    textos = [chunk["texto"] for chunk in resultados[:k]]
-    cubiertas = sum(any(cubre(texto, grupo) for texto in textos) for grupo in evidencia)
-    posicion = next((
-        numero for numero, texto in enumerate(textos, start=1)
-        if any(cubre(texto, grupo) for grupo in evidencia)
-    ), None)
-    return {
-        "hit": 1.0 if posicion is not None else 0.0,
-        "recall": cubiertas / len(evidencia),
-        "rr": 1 / posicion if posicion is not None else 0.0,
-    }
-
-
 def evaluar_golden(consultas, coleccion, valores_k=(3, 5), candidatos=20, constante=60, where=None):
     """Prepara BM25 una vez y reutiliza los rankings para todos los k.
 
     where aplica el mismo prefiltro a BM25 y a la búsqueda vectorial.
+    Las preguntas con fuera_base=true se excluyen de estas métricas.
     """
+    consultas = [consulta for consulta in consultas if not consulta.get("fuera_base", False)]
     if not consultas:
-        raise ValueError("El golden no contiene consultas.")
+        raise ValueError("El golden no contiene consultas dentro de la base para evaluar.")
     if not valores_k or any(type(k) is not int or k <= 0 for k in valores_k):
         raise ValueError("Los valores de k deben ser enteros mayores que cero.")
     if type(candidatos) is not int or candidatos < max(valores_k):
@@ -109,7 +87,9 @@ def evaluar_golden(consultas, coleccion, valores_k=(3, 5), candidatos=20, consta
         for k in valores_k:
             for nombre, resultados in rankings.items():
                 evaluaciones.append({
-                    "id": consulta["id"], "buscador": nombre, "k": k,
+                    "id": consulta["id"], "pregunta": pregunta,
+                    "tipo": consulta.get("tipo", "sin_tipo"), "buscador": nombre, "k": k,
+                    "ids_recuperados": [chunk["id"] for chunk in resultados[:k]],
                     **metricas(resultados, consulta["evidencia"], k),
                 })
     return evaluaciones
@@ -119,14 +99,15 @@ def mostrar_resumen(evaluaciones, valores_k):
     """Promedia las métricas de todas las preguntas para cada método y k."""
     for k in valores_k:
         print(f"\nk = {k}")
-        print(f"{'buscador':<12}{'hit':>7}{'recall':>8}{'MRR':>7}")
-        print("-" * 34)
+        print(f"{'buscador':<12}{'precision':>10}{'hit':>7}{'recall':>8}{'MRR':>7}")
+        print("-" * 44)
         for nombre in ("bm25", "vectorial", "hibrida"):
             filas = [fila for fila in evaluaciones if fila["k"] == k and fila["buscador"] == nombre]
-            hit = mean(fila["hit"] for fila in filas)
-            recall = mean(fila["recall"] for fila in filas)
-            mrr = mean(fila["rr"] for fila in filas)
-            print(f"{nombre:<12}{hit:>7.0%}{recall:>8.0%}{mrr:>7.2f}")
+            resumen = resumir_metricas(filas)
+            print(
+                f"{nombre:<12}{resumen['precision']:>10.0%}{resumen['hit']:>7.0%}"
+                f"{resumen['recall']:>8.0%}{resumen['mrr']:>7.2f}"
+            )
 
 
 def main():
@@ -149,13 +130,18 @@ def main():
         coleccion = abrir_coleccion(args.collection, directorio)
         load_dotenv(raiz / ".env")
         print(f"Colección: {coleccion.name} | Preguntas: {len(consultas)}")
+        print(f"Preguntas fuera de la base excluidas: {sum(consulta.get('fuera_base', False) for consulta in consultas)}")
         print(f"Candidatos por buscador: {args.candidatos} | Constante RRF: {args.rrf_constant}")
         evaluaciones = evaluar_golden(
             consultas, coleccion, valores_k=valores_k,
             candidatos=args.candidatos, constante=args.rrf_constant,
         )
+        destino = raiz / "data/evaluaciones" / f"{args.collection}_{args.archivo.stem}.jsonl"
+        guardar_jsonl(evaluaciones, destino)
+        print(f"\nDetalle por pregunta guardado en: {destino}")
         mostrar_resumen(evaluaciones, valores_k)
-        print("\nHit: al menos una evidencia encontrada. Recall: proporción de evidencias cubiertas.")
+        print("\nPrecision@k: cantidad de chunks con al menos una evidencia dividida por k; las posiciones faltantes no suman aciertos.")
+        print("Hit: al menos una evidencia encontrada. Recall: proporción de evidencias cubiertas.")
         print("MRR: promedio del inverso de la posición del primer chunk con evidencia.")
         print("La comparación busca frases de evidencia en los textos, normalizando espacios, mayúsculas y marcas Markdown simples.")
     except OpenAIError as error:
