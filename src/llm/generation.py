@@ -1,0 +1,123 @@
+"""Genera respuestas desde una pregunta y chunks, sin realizar búsquedas.
+
+Ejemplo desde la raíz, usando los chunks de un JSONL como contexto:
+python -m src.llm.generation "¿Cuántos días de vacaciones tengo?" data/chunks/nubbix_sections.jsonl
+"""
+
+import argparse
+import json
+from pathlib import Path
+from time import perf_counter
+
+from dotenv import load_dotenv
+
+from src.config import AppConfig
+from src.datos.archivos_jsonl import cargar_chunks
+from src.errors import ErrorAplicacion, RespuestaVaciaError
+from src.llm.call_handler import CallHandler
+from src.llm.prompt_yaml import cargar_prompt_yaml
+from src.llm.router import Router
+
+
+def preparar_contexto(chunks):
+    """Conserva los IDs y textos completos, en el orden recibido.
+
+    Los buscadores usan texto; los JSONL de ingesta usan text.
+    """
+    if not isinstance(chunks, list):
+        raise ValueError("Los chunks deben recibirse como una lista.")
+    fragmentos = []
+    ids = set()
+    for chunk in chunks:
+        if not isinstance(chunk, dict):
+            raise ValueError("Cada chunk debe ser un objeto con ID y texto.")
+        id_ = chunk.get("id")
+        texto = chunk.get("texto", chunk.get("text"))
+        if not isinstance(id_, str) or not id_.strip() or id_ in ids:
+            raise ValueError("Los IDs de los chunks deben ser textos no vacíos y no repetirse.")
+        if any(caracter in id_ for caracter in "[]\r\n"):
+            raise ValueError("Los IDs no pueden contener corchetes ni saltos de línea para poder citarlos.")
+        if not isinstance(texto, str) or not texto.strip():
+            raise ValueError(f"El chunk {id_} debe tener texto no vacío.")
+        ids.add(id_)
+        fragmentos.append({"id": id_, "texto": texto})
+    return fragmentos
+
+
+class GeneradorRespuestas:
+    """Reutiliza un Router de M1 y un prompt YAML para responder en texto."""
+
+    def __init__(self, router, archivo_prompt=None):
+        self.router = router
+        self.llamadas = CallHandler(router.config)
+        raiz = Path(__file__).resolve().parents[2]
+        self.archivo_prompt = raiz / (archivo_prompt or "config/prompts/generation_v1.yaml")
+        datos = cargar_prompt_yaml(self.archivo_prompt, requiere_contexto=True, requiere_reglas=True)
+        self.version = datos["version"]
+        self.abstencion = datos.get("abstencion")
+        if not isinstance(self.abstencion, str) or not self.abstencion.strip():
+            raise ValueError("El YAML de generación debe incluir abstencion como texto no vacío.")
+        self.abstencion = self.abstencion.strip()
+        self.reglas = datos["reglas"].strip() + "\n\nFrase de abstención obligatoria:\n" + self.abstencion
+        self.plantilla = datos["plantilla"]
+        self.parameters = datos["parameters"]
+        self.segundos = 0.0
+
+    def generar(self, pregunta, chunks):
+        """Devuelve la respuesta final; los fallos del proveedor se propagan.
+
+        Sin chunks no hay llamada al modelo. La abstención representa falta
+        de respaldo documental, no un error de conexión o de configuración.
+        """
+        self.segundos = 0.0
+        if not isinstance(pregunta, str) or not pregunta.strip():
+            raise ValueError("La pregunta no puede estar vacía.")
+        fragmentos = preparar_contexto(chunks)
+        if not fragmentos:
+            return self.abstencion
+
+        contexto = json.dumps(fragmentos, ensure_ascii=False)
+        mensajes = [
+            {"role": "system", "content": self.reglas},
+            {"role": "user", "content": self.plantilla.format(consulta=pregunta, contexto=contexto)},
+        ]
+        inicio = perf_counter()
+        try:
+            # Router.ask usa el proveedor elegido sin exigir SupportResponse.
+            # CallHandler conserva la traducción de errores y los reintentos de M1.
+            respuesta = self.llamadas.llamar(lambda: self.router.ask(mensajes, self.parameters))
+            if not isinstance(respuesta, str) or not respuesta.strip():
+                raise RespuestaVaciaError("El modelo no devolvió una respuesta de texto con contenido.")
+            return respuesta.strip()
+        finally:
+            self.segundos = perf_counter() - inicio
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Genera una respuesta desde una pregunta y un JSONL de chunks, sin buscar en Chroma.")
+    parser.add_argument("pregunta", help="Pregunta que se responderá usando los chunks entregados.")
+    parser.add_argument("archivo", type=Path, help="JSONL de ingesta con los chunks que se enviarán como contexto; se usan todos.")
+    parser.add_argument("--provider", choices=["openai", "gemini", "nvidia"], help="Proveedor de chat; por defecto el primero de LLM_PROVIDERS.")
+    parser.add_argument("--prompt", type=Path, default=Path("config/prompts/generation_v1.yaml"), help="Prompt YAML relativo a la raíz del proyecto.")
+    args = parser.parse_args()
+    if not args.pregunta.strip():
+        parser.error("La pregunta no puede estar vacía.")
+    raiz = Path(__file__).resolve().parents[2]
+
+    try:
+        chunks = cargar_chunks(raiz / args.archivo)
+        load_dotenv(raiz / ".env")
+        config = AppConfig(raiz / "config/config.toml")
+        router = Router(config, provider=args.provider)
+        router.stage = "generation"
+        generador = GeneradorRespuestas(router, raiz / args.prompt)
+        print(f"Proveedor de chat: {router.primary} | Chunks de contexto: {len(chunks)}")
+        print(f"Prompt: {generador.archivo_prompt.name} | Versión: {generador.version}")
+        respuesta = generador.generar(args.pregunta, chunks)
+        print(f"\n{respuesta}")
+    except (OSError, ValueError, TypeError, RuntimeError, ErrorAplicacion) as error:
+        parser.exit(1, f"Error: {error}\n")
+
+
+if __name__ == "__main__":
+    main()
