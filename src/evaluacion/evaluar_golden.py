@@ -1,4 +1,4 @@
-"""Evalúa BM25, búsqueda vectorial e híbrida contra las evidencias del golden.
+"""Evalúa el golden y muestra un resumen por buscador y k, sin exportar archivos.
 
 Ejemplo desde la raíz:
 python -m src.evaluacion.evaluar_golden --collection nubbix_openai_sections
@@ -15,10 +15,18 @@ from openai import OpenAIError
 from src.busqueda.buscar_bm25 import buscar_bm25_preparado, preparar_bm25
 from src.busqueda.buscar_chroma import buscar_vectorial
 from src.busqueda.buscar_hibrida import combinar_resultados
-from src.datos.archivos_jsonl import guardar_jsonl
 from src.datos.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
 from src.evaluacion.metricas_retrieval import metricas, resumir_metricas, validar_evidencia
+
+
+# Las columnas se definen aquí; los cálculos quedan en metricas_retrieval.py.
+INDICADORES = (
+    ("precision", "Precision", ".1%", "Chunks con alguna evidencia, dividido por k. Las posiciones faltantes no suman aciertos."),
+    ("recall", "Recall", ".1%", "Proporción de grupos de evidencia cubiertos por los chunks recuperados."),
+    ("hit", "Hit", ".1%", "Proporción de preguntas con al menos una evidencia encontrada."),
+    ("mrr", "MRR", ".3f", "Promedio del inverso de la posición del primer chunk con evidencia; sin acierto vale 0."),
+)
 
 
 def cargar_golden(archivo):
@@ -96,18 +104,29 @@ def evaluar_golden(consultas, coleccion, valores_k=(3, 5), candidatos=20, consta
 
 
 def mostrar_resumen(evaluaciones, valores_k):
-    """Promedia las métricas de todas las preguntas para cada método y k."""
+    """Muestra los indicadores configurados, promediados por pregunta."""
     for k in valores_k:
+        titulos = [f"{titulo}@{k}" for _, titulo, _, _ in INDICADORES]
+        anchos = [max(12, len(titulo) + 2) for titulo in titulos]
+        encabezado = f"{'Buscador':<12}{'Preguntas':>10}" + "".join(
+            titulo.rjust(ancho) for titulo, ancho in zip(titulos, anchos)
+        )
         print(f"\nk = {k}")
-        print(f"{'buscador':<12}{'precision':>10}{'hit':>7}{'recall':>8}{'MRR':>7}")
-        print("-" * 44)
+        print(encabezado)
+        print("-" * len(encabezado))
         for nombre in ("bm25", "vectorial", "hibrida"):
             filas = [fila for fila in evaluaciones if fila["k"] == k and fila["buscador"] == nombre]
             resumen = resumir_metricas(filas)
-            print(
-                f"{nombre:<12}{resumen['precision']:>10.0%}{resumen['hit']:>7.0%}"
-                f"{resumen['recall']:>8.0%}{resumen['mrr']:>7.2f}"
-            )
+            valores = [format(resumen[clave], formato) for clave, _, formato, _ in INDICADORES]
+            print(f"{nombre:<12}{len(filas):>10}" + "".join(
+                valor.rjust(ancho) for valor, ancho in zip(valores, anchos)
+            ))
+
+    print("\nReferencias de los indicadores:")
+    for _, titulo, _, descripcion in INDICADORES:
+        print(f"  {titulo}@k: {descripcion}")
+    print("Los promedios usan las preguntas evaluadas, sin incluir las marcadas fuera_base=true.")
+    print("La comparación busca frases de evidencia, normalizando espacios, mayúsculas y marcas Markdown simples.")
 
 
 def main():
@@ -129,21 +148,21 @@ def main():
         consultas = cargar_golden(raiz / args.archivo)
         coleccion = abrir_coleccion(args.collection, directorio)
         load_dotenv(raiz / ".env")
-        print(f"Colección: {coleccion.name} | Preguntas: {len(consultas)}")
-        print(f"Preguntas fuera de la base excluidas: {sum(consulta.get('fuera_base', False) for consulta in consultas)}")
-        print(f"Candidatos por buscador: {args.candidatos} | Constante RRF: {args.rrf_constant}")
+        print(f"Evaluando el golden con la colección {coleccion.name}...")
         evaluaciones = evaluar_golden(
             consultas, coleccion, valores_k=valores_k,
             candidatos=args.candidatos, constante=args.rrf_constant,
         )
-        destino = raiz / "data/evaluaciones" / f"{args.collection}_{args.archivo.stem}.jsonl"
-        guardar_jsonl(evaluaciones, destino)
-        print(f"\nDetalle por pregunta guardado en: {destino}")
+        datos_coleccion = coleccion.metadata or {}
+        excluidas = sum(consulta.get("fuera_base", False) for consulta in consultas)
+        print("\n=== RESUMEN DE EVALUACIÓN DEL GOLDEN ===")
+        print(f"Colección: {coleccion.name} | Estrategia: {datos_coleccion.get('estrategia', 'sin indicar')}")
+        print(f"Modelo: {datos_coleccion.get('modelo', 'sin indicar')}")
+        print(f"NPZ de origen: {datos_coleccion.get('indice', 'sin indicar')}")
+        print(f"Golden: {args.archivo}")
+        print(f"Preguntas: {len(consultas) - excluidas} evaluadas | {excluidas} excluidas | {len(consultas)} totales")
+        print(f"Candidatos por buscador: {args.candidatos} | Constante RRF: {args.rrf_constant}")
         mostrar_resumen(evaluaciones, valores_k)
-        print("\nPrecision@k: cantidad de chunks con al menos una evidencia dividida por k; las posiciones faltantes no suman aciertos.")
-        print("Hit: al menos una evidencia encontrada. Recall: proporción de evidencias cubiertas.")
-        print("MRR: promedio del inverso de la posición del primer chunk con evidencia.")
-        print("La comparación busca frases de evidencia en los textos, normalizando espacios, mayúsculas y marcas Markdown simples.")
     except OpenAIError as error:
         parser.exit(1, f"OpenAI no pudo generar un embedding ({type(error).__name__}). Revisá clave, acceso al modelo y conexión.\n")
     except (ChromaError, OSError, ValueError, TypeError, RuntimeError, ErrorAplicacion) as error:
