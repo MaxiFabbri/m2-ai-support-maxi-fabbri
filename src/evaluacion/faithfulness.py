@@ -28,14 +28,19 @@ def resumir_faithfulness(evaluaciones):
 
     Las respuestas sin afirmaciones se separan de los errores técnicos o de
     formato. Un puntaje válido de cero sí participa del promedio.
+    Los errores del juez de relevancia/correctitud no afectan este resumen.
     """
     if not evaluaciones:
         raise ValueError("No hay respuestas para resumir faithfulness.")
+    errores = sum(
+        bool(fila.get("error_generacion") or fila.get("error_faithfulness"))
+        for fila in evaluaciones
+    )
     puntajes = [
         fila["faithfulness"] for fila in evaluaciones
-        if not fila.get("error") and fila["faithfulness"] is not None
+        if not (fila.get("error_generacion") or fila.get("error_faithfulness"))
+        and fila["faithfulness"] is not None
     ]
-    errores = sum(bool(fila.get("error")) for fila in evaluaciones)
     return {
         "faithfulness": mean(puntajes) if puntajes else None,
         "evaluables": len(puntajes),

@@ -7,6 +7,7 @@ resultados. La referencia viene del golden o se entrega como texto explícito.
 import argparse
 import json
 from pathlib import Path
+from statistics import mean
 from time import perf_counter
 
 from dotenv import load_dotenv
@@ -29,6 +30,23 @@ def preparar_referencia(evidencia):
         for numero, alternativas in enumerate(evidencia, start=1)
     ]
     return json.dumps(grupos, ensure_ascii=False)
+
+
+def resumir_relevancia_correctitud(evaluaciones):
+    """Promedia ambos puntajes sobre casos válidos, sin depender de faithfulness."""
+    if not evaluaciones:
+        raise ValueError("No hay respuestas para resumir relevancia y correctitud.")
+    validas = [
+        fila for fila in evaluaciones
+        if not (fila.get("error_generacion") or fila.get("error_relevancia_correctitud"))
+        and fila["relevancia"] is not None and fila["correctitud"] is not None
+    ]
+    return {
+        "relevancia": mean(fila["relevancia"] for fila in validas) if validas else None,
+        "correctitud": mean(fila["correctitud"] for fila in validas) if validas else None,
+        "evaluables": len(validas),
+        "errores": len(evaluaciones) - len(validas),
+    }
 
 
 class JuezRelevanciaCorrectitud:

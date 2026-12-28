@@ -1,4 +1,4 @@
-"""Evalúa retrieval, generación y faithfulness por buscador y k, sin exportar archivos.
+"""Evalúa retrieval y respuestas con los dos jueces, sin exportar archivos.
 
 Ejemplo desde la raíz:
 python -m src.evaluacion.evaluar_golden --collection nubbix_openai_sections
@@ -21,6 +21,9 @@ from src.datos.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
 from src.evaluacion.faithfulness import JuezFaithfulness, resumir_faithfulness
 from src.evaluacion.metricas_retrieval import metricas, resumir_metricas, validar_evidencia
+from src.evaluacion.relevancia_correctitud import (
+    JuezRelevanciaCorrectitud, preparar_referencia, resumir_relevancia_correctitud,
+)
 from src.llm.generation import GeneradorRespuestas
 from src.llm.router import Router
 
@@ -37,6 +40,12 @@ INDICADORES_GENERACION = (
     ("evaluables", "Evaluables", "d", "Respuestas con un puntaje válido, incluido cero."),
     ("no_evaluables", "No evaluables", "d", "Respuestas sin afirmaciones verificables; no participan del promedio."),
     ("errores", "Errores", "d", "Fallos de generación o del juez, incluidos los de formato; se cuentan por separado y no participan del promedio."),
+)
+INDICADORES_CALIDAD = (
+    ("relevancia", "Relevancia@k", ".2f", "Promedio de 1 a 5 de cuánto responde la respuesta a la pregunta."),
+    ("correctitud", "Correctitud@k", ".2f", "Promedio de 1 a 5 de la concordancia con las evidencias del golden."),
+    ("evaluables", "Evaluables", "d", "Casos con ambos puntajes válidos, incluidas las abstenciones evaluadas."),
+    ("errores", "Errores", "d", "Fallos de generación o del juez de relevancia/correctitud; se excluyen de sus promedios."),
 )
 
 
@@ -77,29 +86,44 @@ def cargar_golden(archivo):
     return consultas
 
 
-def generar_y_evaluar(pregunta, chunks, generador, juez):
-    """Usa el mismo contexto para responder y juzgar; conserva los fallos por caso."""
+def generar_y_evaluar(pregunta, chunks, referencia, generador, juez, juez_calidad):
+    """Genera una vez y evalúa esa respuesta con dos juicios independientes."""
     resultado = {
         "respuesta": None, "faithfulness": None,
-        "afirmaciones": [], "motivo": None, "error": None,
+        "afirmaciones": [], "motivo": None,
+        "relevancia": None, "correctitud": None,
+        "error_generacion": None, "error_faithfulness": None,
+        "error_relevancia_correctitud": None,
     }
-    etapa = "Generación"
     try:
         resultado["respuesta"] = generador.generar(pregunta, chunks)
-        etapa = "Juez de faithfulness"
+    except ErrorAplicacion as error:
+        resultado["error_generacion"] = f"Generación: {error}"
+        return resultado
+
+    try:
         resultado.update(juez.evaluar(chunks, resultado["respuesta"]))
     except ErrorAplicacion as error:
-        resultado["error"] = f"{etapa}: {error}"
+        resultado["error_faithfulness"] = f"Juez de faithfulness: {error}"
+
+    try:
+        resultado.update(juez_calidad.evaluar(pregunta, resultado["respuesta"], referencia))
+    except ErrorAplicacion as error:
+        resultado["error_relevancia_correctitud"] = f"Juez de relevancia/correctitud: {error}"
     return resultado
 
 
-def evaluar_golden(consultas, coleccion, valores_k=(3, 5), candidatos=20, constante=60, where=None, *, generador, juez):
+def evaluar_golden(
+    consultas, coleccion, valores_k=(3, 5), candidatos=20, constante=60,
+    where=None, *, generador, juez, juez_calidad,
+):
     """Prepara BM25 una vez y reutiliza los rankings para todos los k.
 
     where aplica el mismo prefiltro a BM25 y a la búsqueda vectorial.
     Las preguntas con fuera_base=true se excluyen de estas métricas.
-    Cada combinación de pregunta, buscador y k genera una respuesta y la evalúa
-    con exactamente los mismos chunks. No se usa caché.
+    Cada combinación de pregunta, buscador y k genera una sola respuesta.
+    Faithfulness recibe sus chunks; relevancia/correctitud recibe la pregunta
+    y la referencia del golden. Los dos jueces usan la misma respuesta, sin caché.
     """
     consultas = [consulta for consulta in consultas if not consulta.get("fuera_base", False)]
     if not consultas:
@@ -117,6 +141,7 @@ def evaluar_golden(consultas, coleccion, valores_k=(3, 5), candidatos=20, consta
     for numero, consulta in enumerate(consultas, start=1):
         print(f"\n[{numero}/{len(consultas)}] {consulta['id']}")
         pregunta = consulta["pregunta"]
+        referencia = preparar_referencia(consulta["evidencia"])
         bm25 = buscar_bm25_preparado(pregunta, preparado_bm25, k=candidatos)
         # Esta es la única generación del embedding para esta pregunta.
         vectorial = buscar_vectorial(pregunta, coleccion, k=candidatos, where=where)
@@ -125,13 +150,13 @@ def evaluar_golden(consultas, coleccion, valores_k=(3, 5), candidatos=20, consta
         for k in valores_k:
             for nombre, resultados in rankings.items():
                 contexto = resultados[:k]
-                print(f"  {nombre} | k={k}: generación y faithfulness")
+                print(f"  {nombre} | k={k}: generación y evaluación con los dos jueces")
                 evaluaciones.append({
                     "id": consulta["id"], "pregunta": pregunta,
                     "tipo": consulta.get("tipo", "sin_tipo"), "buscador": nombre, "k": k,
                     "ids_recuperados": [chunk["id"] for chunk in contexto],
                     **metricas(contexto, consulta["evidencia"], k),
-                    **generar_y_evaluar(pregunta, contexto, generador, juez),
+                    **generar_y_evaluar(pregunta, contexto, referencia, generador, juez, juez_calidad),
                 })
     return evaluaciones
 
@@ -158,21 +183,35 @@ def mostrar_tabla(evaluaciones, k, indicadores, resumir):
 
 
 def mostrar_resumen(evaluaciones, valores_k):
-    """Separa calidad de recuperación y fidelidad de las respuestas generadas."""
+    """Separa retrieval, fidelidad al contexto y calidad contra el golden."""
     for k in valores_k:
         print(f"\nk = {k} | Retrieval")
         mostrar_tabla(evaluaciones, k, INDICADORES, resumir_metricas)
         print(f"\nk = {k} | Generación y fidelidad")
         mostrar_tabla(evaluaciones, k, INDICADORES_GENERACION, resumir_faithfulness)
+        print(f"\nk = {k} | Relevancia y correctitud (escala de 1 a 5)")
+        mostrar_tabla(evaluaciones, k, INDICADORES_CALIDAD, resumir_relevancia_correctitud)
 
     print("\nReferencias de los indicadores:")
-    for _, titulo, _, descripcion in INDICADORES + INDICADORES_GENERACION:
-        print(f"  {titulo}: {descripcion}")
-    print("Evaluables + No evaluables + Errores = Preguntas. — indica que no hay puntajes válidos para promediar.")
+    for grupo, indicadores in (
+        ("Retrieval", INDICADORES),
+        ("Faithfulness", INDICADORES_GENERACION),
+        ("Relevancia/correctitud", INDICADORES_CALIDAD),
+    ):
+        print(f"  {grupo}:")
+        for _, titulo, _, descripcion in indicadores:
+            print(f"    {titulo}: {descripcion}")
+    print("Faithfulness: Evaluables + No evaluables + Errores = Preguntas.")
+    print("Relevancia/correctitud: Evaluables + Errores = Preguntas. — indica que no hay puntajes válidos para promediar.")
     print("Los promedios usan las preguntas evaluadas, sin incluir las marcadas fuera_base=true.")
     print("Retrieval compara frases de evidencia, normalizando espacios, mayúsculas y marcas Markdown simples.")
     print("Faithfulness usa un LLM como juez sobre la respuesta y exactamente los chunks usados para generarla.")
-    errores = sorted({fila["error"] for fila in evaluaciones if fila.get("error")})
+    print("Relevancia/correctitud compara la misma respuesta con la pregunta y las evidencias del golden, conservando sus alternativas.")
+    errores = sorted({
+        fila[campo] for fila in evaluaciones
+        for campo in ("error_generacion", "error_faithfulness", "error_relevancia_correctitud")
+        if fila.get(campo)
+    })
     if errores:
         print("\nErrores encontrados:")
         for error in errores:
@@ -180,11 +219,11 @@ def mostrar_resumen(evaluaciones, valores_k):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Evalúa retrieval, generación y faithfulness con BM25, vectorial e híbrida.")
+    parser = argparse.ArgumentParser(description="Evalúa retrieval, generación, faithfulness, relevancia y correctitud con los tres buscadores.")
     parser.add_argument("archivo", nargs="?", type=Path, default=Path("data/golden_nubbix.jsonl"), help="Golden JSONL (default: data/golden_nubbix.jsonl).")
     parser.add_argument("--collection", required=True, help="Colección a evaluar.")
     parser.add_argument("--provider", choices=["openai", "gemini", "nvidia"], help="Proveedor de generación; por defecto el primero de LLM_PROVIDERS.")
-    parser.add_argument("--judge-provider", choices=["openai", "gemini", "nvidia"], help="Proveedor del juez; por defecto el mismo elegido para generación.")
+    parser.add_argument("--judge-provider", choices=["openai", "gemini", "nvidia"], help="Proveedor de ambos jueces; por defecto el mismo elegido para generación.")
     parser.add_argument("--k", type=int, nargs="+", default=[3, 5], help="Valores de k a evaluar (default: 3 5).")
     parser.add_argument("--candidatos", type=int, default=20, help="Candidatos por buscador, al menos el mayor k (default: 20).")
     parser.add_argument("--rrf-constant", type=int, default=60, help="Constante RRF, desde 1 (default: 60).")
@@ -205,13 +244,16 @@ def main():
         router_generacion.stage = "generation"
         router_juez = Router(config, provider=args.judge_provider or args.provider)
         router_juez.stage = "faithfulness"
+        router_calidad = Router(config, provider=args.judge_provider or args.provider)
+        router_calidad.stage = "relevancia_correctitud"
         generador = GeneradorRespuestas(router_generacion)
         juez = JuezFaithfulness(router_juez)
+        juez_calidad = JuezRelevanciaCorrectitud(router_calidad)
         print(f"Evaluando el golden con la colección {coleccion.name}...")
         evaluaciones = evaluar_golden(
             consultas, coleccion, valores_k=valores_k,
             candidatos=args.candidatos, constante=args.rrf_constant,
-            generador=generador, juez=juez,
+            generador=generador, juez=juez, juez_calidad=juez_calidad,
         )
         datos_coleccion = coleccion.metadata or {}
         excluidas = sum(consulta.get("fuera_base", False) for consulta in consultas)
@@ -222,7 +264,11 @@ def main():
         print(f"Golden: {args.archivo}")
         print(f"Preguntas: {len(consultas) - excluidas} evaluadas | {excluidas} excluidas | {len(consultas)} totales")
         print(f"Candidatos por buscador: {args.candidatos} | Constante RRF: {args.rrf_constant}")
-        for etiqueta, componente in (("Generador", generador), ("Juez", juez)):
+        for etiqueta, componente in (
+            ("Generador", generador),
+            ("Juez de faithfulness", juez),
+            ("Juez de relevancia/correctitud", juez_calidad),
+        ):
             proveedor = componente.router.primary
             modelo = os.getenv(f"{proveedor.upper()}_MODEL_ID", "").strip() or "sin indicar"
             print(f"{etiqueta}: {proveedor} | Modelo: {modelo}")
