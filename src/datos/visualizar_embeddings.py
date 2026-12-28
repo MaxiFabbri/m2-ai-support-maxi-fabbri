@@ -1,7 +1,7 @@
 """Grafica embeddings ya generados usando PCA, sin llamar a ningún proveedor.
 
 Ejecutar desde la raíz:
-python -m src.visualizar_embeddings data/indices/nubbix_sections_openai_text-embedding-3-small.npz
+python -m src.datos.visualizar_embeddings data/indices/nubbix_sections_openai_text-embedding-3-small.npz
 
 La varianza explicada mide la variación que conserva la proyección, no la
 calidad del retrieval ni un porcentaje literal del significado de los textos.
@@ -86,7 +86,7 @@ def main():
     parser = argparse.ArgumentParser(description="Grafica en 2D un NPZ de embeddings mediante PCA.")
     parser.add_argument("archivo", type=Path, help="NPZ con los embeddings ya generados.")
     args = parser.parse_args()
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = Path(__file__).resolve().parents[2]
     entrada = raiz / args.archivo
     destino = raiz / "data/figures" / f"{entrada.stem}_pca.png"
     if entrada.suffix.lower() != ".npz":

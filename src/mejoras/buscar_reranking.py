@@ -1,7 +1,7 @@
 """Búsqueda híbrida seguida de re-ranking local; no modifica Chroma.
 
 Ejemplo desde la raíz:
-python -m src.buscar_reranking "¿Cómo activo MFA?" --collection nubbix_openai_sections
+python -m src.mejoras.buscar_reranking "¿Cómo activo MFA?" --collection nubbix_openai_sections
 """
 
 import argparse
@@ -14,14 +14,14 @@ from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from src.buscar_hibrida import buscar_hibrida
-from src.chroma_db import abrir_coleccion
+from src.busqueda.buscar_hibrida import buscar_hibrida
+from src.datos.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
-from src.reranking import MODELO_RERANK, ReRankerLocal
+from src.mejoras.reranking import MODELO_RERANK, ReRankerLocal
 
 
 def main():
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = Path(__file__).resolve().parents[2]
     load_dotenv(raiz / ".env")
     parser = argparse.ArgumentParser(description="Reordena candidatos de la búsqueda híbrida con un cross-encoder local.")
     parser.add_argument("pregunta", help="Pregunta entre comillas.")

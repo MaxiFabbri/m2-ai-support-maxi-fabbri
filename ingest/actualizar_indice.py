@@ -16,8 +16,8 @@ from openai import OpenAIError
 
 from ingest.embeddings import generar_embeddings
 from ingest.indice import cargar_indice, guardar_indice_npz, siguiente_indice
-from src.archivos_jsonl import cargar_chunks
-from src.embeddings import preparar_generador_embeddings, validar_config_embedding
+from src.datos.archivos_jsonl import cargar_chunks
+from src.datos.embeddings import preparar_generador_embeddings, validar_config_embedding
 from src.errors import ErrorAplicacion
 
 

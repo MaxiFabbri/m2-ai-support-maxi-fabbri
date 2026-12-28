@@ -1,7 +1,7 @@
 """Muestra el contenido de un índice .npz sin modificarlo ni llamar a APIs.
 
 Ejemplo desde la raíz:
-python -m src.ver_indice data/indices/nubbix_sections.npz
+python -m src.datos.ver_indice data/indices/nubbix_sections.npz
 """
 
 import argparse
@@ -44,7 +44,7 @@ def main():
     if args.valores <= 0:
         parser.error("valores debe ser mayor que cero.")
 
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = Path(__file__).resolve().parents[2]
     archivo = raiz / args.archivo
     if archivo.suffix.lower() != ".npz":
         parser.error("El archivo de entrada debe tener extensión .npz.")

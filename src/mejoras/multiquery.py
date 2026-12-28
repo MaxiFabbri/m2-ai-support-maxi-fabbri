@@ -2,11 +2,11 @@
 
 from pathlib import Path
 
-from src.buscar_bm25 import buscar_bm25_preparado, preparar_bm25
-from src.buscar_chroma import buscar_por_vector, generar_vectores_preguntas
-from src.buscar_hibrida import combinar_resultados
+from src.busqueda.buscar_bm25 import buscar_bm25_preparado, preparar_bm25
+from src.busqueda.buscar_chroma import buscar_por_vector, generar_vectores_preguntas
+from src.busqueda.buscar_hibrida import combinar_resultados
 from src.llm.query_generation import generar_consulta_validada
-from src.rrf import fusion_rrf
+from src.busqueda.rrf import fusion_rrf
 from src.schemas import MultiQueryResponse
 
 

@@ -17,8 +17,8 @@ from dotenv import load_dotenv
 from openai import OpenAIError
 
 from ingest.indice import guardar_indice_npz, siguiente_indice
-from src.archivos_jsonl import cargar_chunks
-from src.embeddings import preparar_generador_embeddings, validar_config_embedding
+from src.datos.archivos_jsonl import cargar_chunks
+from src.datos.embeddings import preparar_generador_embeddings, validar_config_embedding
 from src.errors import ErrorAplicacion
 
 

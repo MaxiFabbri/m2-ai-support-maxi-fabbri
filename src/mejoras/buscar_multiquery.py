@@ -1,7 +1,7 @@
 """Genera variantes con un YAML versionado y busca con multiquery + RRF.
 
 Ejemplo desde la raíz:
-python -m src.buscar_multiquery "¿Cómo pido acceso a AWS y rindo los gastos de un curso?" --collection nubbix_openai_sections --provider openai
+python -m src.mejoras.buscar_multiquery "¿Cómo pido acceso a AWS y rindo los gastos de un curso?" --collection nubbix_openai_sections --provider openai
 """
 
 import argparse
@@ -14,11 +14,11 @@ from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from src.chroma_db import abrir_coleccion
+from src.datos.chroma_db import abrir_coleccion
 from src.config import AppConfig
 from src.errors import ErrorAplicacion
 from src.llm.router import Router
-from src.multiquery import MultiQueryGenerator, buscar_multiquery
+from src.mejoras.multiquery import MultiQueryGenerator, buscar_multiquery
 from src.registros.metrics_log import normalizar_usage
 
 
@@ -38,7 +38,7 @@ def main():
         parser.error("La pregunta debe tener contenido; k debe ser positivo; candidatos debe ser al menos k y rrf-constant al menos 1.")
     if args.model is not None and not args.model.strip():
         parser.error("model debe tener contenido.")
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = Path(__file__).resolve().parents[2]
     directorio = raiz / args.db_path
 
     try:

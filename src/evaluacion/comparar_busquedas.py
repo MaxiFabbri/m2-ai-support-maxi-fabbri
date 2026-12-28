@@ -1,7 +1,7 @@
 """Compara NumPy exacto y Chroma con los mismos vectores y la misma pregunta.
 
 Ejemplo desde la raíz:
-python -m src.comparar_busquedas "¿Cuántos días de vacaciones tengo?" --collection nubbix_openai_sections --k 5
+python -m src.evaluacion.comparar_busquedas "¿Cuántos días de vacaciones tengo?" --collection nubbix_openai_sections --k 5
 """
 
 import argparse
@@ -12,8 +12,8 @@ from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from src.buscar_chroma import buscar_por_vector, generar_vector_pregunta
-from src.chroma_db import abrir_coleccion
+from src.busqueda.buscar_chroma import buscar_por_vector, generar_vector_pregunta
+from src.datos.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
 
 
@@ -82,7 +82,7 @@ def main():
     args = parser.parse_args()
     if not args.pregunta.strip() or args.k <= 0:
         parser.error("La pregunta debe tener contenido y k debe ser mayor que cero.")
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = Path(__file__).resolve().parents[2]
     directorio = raiz / args.db_path
 
     try:

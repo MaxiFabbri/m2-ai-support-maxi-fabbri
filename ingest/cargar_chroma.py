@@ -16,8 +16,8 @@ import numpy as np
 from chromadb.errors import ChromaError
 
 from ingest.indice import cargar_indice
-from src.chroma_db import abrir_coleccion
-from src.embeddings import validar_config_embedding
+from src.datos.chroma_db import abrir_coleccion
+from src.datos.embeddings import validar_config_embedding
 
 
 def cargar_en_chroma(archivo, directorio, nombre_coleccion, *, sincronizar=False):

@@ -15,9 +15,9 @@ from openai import OpenAIError
 
 from ingest.comparar_chunks import comparar_chunks
 from ingest.embeddings import generar_embeddings
-from src.archivos_jsonl import cargar_chunks
-from src.chroma_db import abrir_coleccion
-from src.embeddings import preparar_generador_embeddings, validar_config_embedding
+from src.datos.archivos_jsonl import cargar_chunks
+from src.datos.chroma_db import abrir_coleccion
+from src.datos.embeddings import preparar_generador_embeddings, validar_config_embedding
 from src.errors import ErrorAplicacion
 
 

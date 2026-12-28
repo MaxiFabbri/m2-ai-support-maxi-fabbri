@@ -1,7 +1,7 @@
 """Evalúa BM25, búsqueda vectorial e híbrida contra las evidencias del golden.
 
 Ejemplo desde la raíz:
-python -m src.evaluar_golden --collection nubbix_openai_sections
+python -m src.evaluacion.evaluar_golden --collection nubbix_openai_sections
 """
 
 import argparse
@@ -14,10 +14,10 @@ from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from src.buscar_bm25 import buscar_bm25_preparado, preparar_bm25
-from src.buscar_chroma import buscar_vectorial
-from src.buscar_hibrida import combinar_resultados
-from src.chroma_db import abrir_coleccion
+from src.busqueda.buscar_bm25 import buscar_bm25_preparado, preparar_bm25
+from src.busqueda.buscar_chroma import buscar_vectorial
+from src.busqueda.buscar_hibrida import combinar_resultados
+from src.datos.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
 
 
@@ -141,7 +141,7 @@ def main():
     valores_k = sorted(set(args.k))
     if min(valores_k) <= 0 or args.candidatos < max(valores_k) or args.rrf_constant < 1:
         parser.error("k debe ser positivo; candidatos debe ser al menos el mayor k; rrf-constant debe ser al menos 1.")
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = Path(__file__).resolve().parents[2]
     directorio = raiz / args.db_path
 
     try:

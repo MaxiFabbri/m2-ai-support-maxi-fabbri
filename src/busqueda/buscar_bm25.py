@@ -1,8 +1,8 @@
 """Busca por palabras en los textos de Chroma y permite comparar con vectores.
 
 Ejemplos desde la raíz:
-python -m src.buscar_bm25 "¿Cómo activo MFA?" --collection nubbix_openai_sections
-python -m src.buscar_bm25 "¿Cómo activo MFA?" --collection nubbix_openai_sections --comparar-vectorial
+python -m src.busqueda.buscar_bm25 "¿Cómo activo MFA?" --collection nubbix_openai_sections
+python -m src.busqueda.buscar_bm25 "¿Cómo activo MFA?" --collection nubbix_openai_sections --comparar-vectorial
 """
 
 import argparse
@@ -14,9 +14,9 @@ from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from src.bm25 import BM25
-from src.buscar_chroma import buscar_vectorial
-from src.chroma_db import abrir_coleccion
+from src.busqueda.bm25 import BM25
+from src.busqueda.buscar_chroma import buscar_vectorial
+from src.datos.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
 
 
@@ -81,7 +81,7 @@ def main():
         parser.error("La pregunta debe tener contenido y k debe ser mayor que cero.")
     if not math.isfinite(args.k1) or args.k1 < 0 or not math.isfinite(args.b) or not 0 <= args.b <= 1:
         parser.error("k1 debe ser finito y mayor o igual que cero; b debe estar entre 0 y 1.")
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = Path(__file__).resolve().parents[2]
     directorio = raiz / args.db_path
 
     try:

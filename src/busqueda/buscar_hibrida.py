@@ -1,7 +1,7 @@
 """Combina BM25 y búsqueda vectorial con RRF sobre una misma colección.
 
 Ejemplo desde la raíz:
-python -m src.buscar_hibrida "¿Cómo activo MFA?" --collection nubbix_openai_sections
+python -m src.busqueda.buscar_hibrida "¿Cómo activo MFA?" --collection nubbix_openai_sections
 """
 
 import argparse
@@ -12,11 +12,11 @@ from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from src.buscar_bm25 import buscar_bm25
-from src.buscar_chroma import buscar_vectorial
-from src.chroma_db import abrir_coleccion
+from src.busqueda.buscar_bm25 import buscar_bm25
+from src.busqueda.buscar_chroma import buscar_vectorial
+from src.datos.chroma_db import abrir_coleccion
 from src.errors import ErrorAplicacion
-from src.rrf import fusion_rrf
+from src.busqueda.rrf import fusion_rrf
 
 
 def buscar_hibrida(pregunta, coleccion, k=5, candidatos=20, constante=60, where=None):
@@ -75,7 +75,7 @@ def main():
         parser.error("La pregunta debe tener contenido y k debe ser mayor que cero.")
     if args.candidatos < args.k or args.rrf_constant < 1:
         parser.error("candidatos debe ser mayor o igual que k; rrf-constant debe ser al menos 1.")
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = Path(__file__).resolve().parents[2]
     directorio = raiz / args.db_path
 
     try:

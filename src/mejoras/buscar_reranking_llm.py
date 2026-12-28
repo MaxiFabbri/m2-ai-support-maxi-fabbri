@@ -1,7 +1,7 @@
 """Busca candidatos híbridos y los reordena con un proveedor de chat de M1.
 
 Ejemplo desde la raíz:
-python -m src.buscar_reranking_llm "¿Cómo activo MFA?" --collection nubbix_openai_sections --provider openai
+python -m src.mejoras.buscar_reranking_llm "¿Cómo activo MFA?" --collection nubbix_openai_sections --provider openai
 """
 
 import argparse
@@ -13,13 +13,13 @@ from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from src.buscar_hibrida import buscar_hibrida
-from src.chroma_db import abrir_coleccion
+from src.busqueda.buscar_hibrida import buscar_hibrida
+from src.datos.chroma_db import abrir_coleccion
 from src.config import AppConfig
 from src.errors import ErrorAplicacion
 from src.llm.router import Router
 from src.registros.metrics_log import normalizar_usage
-from src.reranking_llm import ReRankerLLM
+from src.mejoras.reranking_llm import ReRankerLLM
 
 
 def main():
@@ -37,7 +37,7 @@ def main():
         parser.error("La pregunta debe tener contenido; k debe ser positivo y candidatos debe ser al menos k.")
     if args.model is not None and not args.model.strip():
         parser.error("model debe tener contenido.")
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = Path(__file__).resolve().parents[2]
     directorio = raiz / args.db_path
 
     try:

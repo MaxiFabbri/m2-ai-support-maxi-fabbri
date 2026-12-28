@@ -12,7 +12,7 @@ from chromadb.errors import ChromaError
 
 from ingest.chunking import crear_chunks
 from ingest.ingest import cargar_metadatos_corpus
-from src.chroma_db import abrir_coleccion
+from src.datos.chroma_db import abrir_coleccion
 
 
 def comparar_chunks(chunks, coleccion):

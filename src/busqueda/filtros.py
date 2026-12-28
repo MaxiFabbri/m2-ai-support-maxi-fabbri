@@ -7,7 +7,7 @@ sin_filtro = buscar_vectorial(pregunta, coleccion, k=5)
 post = postfiltrar(sin_filtro, coleccion, filtro)
 """
 
-from src.buscar_chroma import buscar_vectorial
+from src.busqueda.buscar_chroma import buscar_vectorial
 
 
 def prefiltrar(pregunta, coleccion, filtro, k=5, buscador=buscar_vectorial, **opciones):
