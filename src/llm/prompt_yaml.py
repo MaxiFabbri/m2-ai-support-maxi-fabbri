@@ -7,11 +7,12 @@ from string import Formatter
 import yaml
 
 
-def cargar_prompt_yaml(archivo, *, requiere_contexto=False, requiere_reglas=False):
+def cargar_prompt_yaml(archivo, *, requiere_contexto=False, requiere_reglas=False, requiere_respuesta=False):
     """Valida la configuración del prompt y devuelve sus campos completos.
 
     El armado de los mensajes y el tratamiento del contexto quedan a cargo
     de quien usa el prompt: esta función no recorta ni transforma candidatos.
+    requiere_respuesta usa {respuesta} como entrada principal del juez.
     """
     archivo = Path(archivo)
     try:
@@ -30,17 +31,20 @@ def cargar_prompt_yaml(archivo, *, requiere_contexto=False, requiere_reglas=Fals
         if not isinstance(reglas, str) or not reglas.strip():
             raise ValueError("El campo reglas debe ser un texto no vacío.")
 
+    principal = "respuesta" if requiere_respuesta else "consulta"
+    permitidos = {principal, "contexto"}
+    formato = "{" + principal + "} y {contexto}"
     try:
         campos = {campo for _, campo, _, _ in Formatter().parse(datos["plantilla"]) if campo is not None}
-        if "consulta" not in campos:
-            raise ValueError("La plantilla debe incluir {consulta}.")
-        if campos - {"consulta", "contexto"}:
-            raise ValueError("La plantilla solo puede usar {consulta} y {contexto}.")
+        if principal not in campos:
+            raise ValueError("La plantilla debe incluir {" + principal + "}.")
+        if campos - permitidos:
+            raise ValueError(f"La plantilla solo puede usar {formato}.")
         if requiere_contexto and "contexto" not in campos:
             raise ValueError("La plantilla debe incluir {contexto}.")
     except ValueError as error:
         raise ValueError(
-            f"Plantilla inválida: {error} Usá {{consulta}} y {{contexto}}, "
+            f"Plantilla inválida: {error} Usá {formato}, "
             "y duplicá las llaves literales de JSON."
         ) from error
 

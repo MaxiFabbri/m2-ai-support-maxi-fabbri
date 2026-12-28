@@ -1,4 +1,4 @@
-"""Contratos Pydantic para soporte, moderación, query rewriting y multiquery."""
+"""Contratos Pydantic para soporte, moderación, consultas y faithfulness."""
 
 from enum import Enum
 from typing import Annotated
@@ -44,6 +44,26 @@ class MultiQueryResponse(BaseModel):
     consultas: list[Annotated[str, StringConstraints(
         strip_whitespace=True, strict=True, min_length=1,
     )]] = Field(min_length=1, max_length=3)
+
+
+class AfirmacionFaithfulness(BaseModel):
+    """Una afirmación verificable y un booleano JSON estricto sobre su respaldo."""
+
+    model_config = ConfigDict(
+        extra="forbid", strict=True, str_strip_whitespace=True,
+        hide_input_in_errors=True,
+    )
+
+    texto: str = Field(min_length=1)
+    respaldada: bool
+
+
+class FaithfulnessResponse(BaseModel):
+    """Permite una lista vacía cuando la respuesta no contiene afirmaciones."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+    afirmaciones: list[AfirmacionFaithfulness]
 
 
 class ModerationResponse(BaseModel):
