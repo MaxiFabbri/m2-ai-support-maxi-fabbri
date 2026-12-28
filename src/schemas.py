@@ -1,4 +1,4 @@
-"""Contratos Pydantic para soporte, moderación, consultas y faithfulness."""
+"""Contratos Pydantic para soporte, moderación, consultas y jueces de respuestas."""
 
 from enum import Enum
 from typing import Annotated
@@ -64,6 +64,15 @@ class FaithfulnessResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
 
     afirmaciones: list[AfirmacionFaithfulness]
+
+
+class RelevanciaCorrectitudResponse(BaseModel):
+    """Dos puntajes enteros de 1 a 5, sin cadenas, booleanos ni campos extra."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+    relevancia: int = Field(ge=1, le=5, strict=True)
+    correctitud: int = Field(ge=1, le=5, strict=True)
 
 
 class ModerationResponse(BaseModel):
