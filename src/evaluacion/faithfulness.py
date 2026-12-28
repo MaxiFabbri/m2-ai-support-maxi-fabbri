@@ -7,6 +7,7 @@ No usa caché ni guarda archivos de resultados.
 import argparse
 import json
 from pathlib import Path
+from statistics import mean
 from time import perf_counter
 
 from dotenv import load_dotenv
@@ -20,6 +21,27 @@ from src.llm.generation import preparar_contexto
 from src.llm.prompt_yaml import cargar_prompt_yaml
 from src.llm.router import Router
 from src.schemas import FaithfulnessResponse
+
+
+def resumir_faithfulness(evaluaciones):
+    """Promedia puntajes por respuesta y cuenta los casos excluidos del promedio.
+
+    Las respuestas sin afirmaciones se separan de los errores técnicos o de
+    formato. Un puntaje válido de cero sí participa del promedio.
+    """
+    if not evaluaciones:
+        raise ValueError("No hay respuestas para resumir faithfulness.")
+    puntajes = [
+        fila["faithfulness"] for fila in evaluaciones
+        if not fila.get("error") and fila["faithfulness"] is not None
+    ]
+    errores = sum(bool(fila.get("error")) for fila in evaluaciones)
+    return {
+        "faithfulness": mean(puntajes) if puntajes else None,
+        "evaluables": len(puntajes),
+        "no_evaluables": len(evaluaciones) - len(puntajes) - errores,
+        "errores": errores,
+    }
 
 
 class JuezFaithfulness:
