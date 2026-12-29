@@ -5,7 +5,6 @@ python -m ingest.comparar_chunks data/corpus/finance_processes.md --doc finance_
 """
 
 import argparse
-import hashlib
 from pathlib import Path
 
 from chromadb.errors import ChromaError
@@ -13,6 +12,7 @@ from chromadb.errors import ChromaError
 from ingest.chunking import crear_chunks
 from ingest.ingest import cargar_metadatos_corpus
 from src.datos.chroma_db import abrir_coleccion
+from src.datos.chunks import calcular_hash, validar_chunks
 
 
 def comparar_chunks(chunks, coleccion):
@@ -23,66 +23,47 @@ def comparar_chunks(chunks, coleccion):
     """
     if not chunks:
         raise ValueError("No hay chunks para comparar.")
-    nuevos = {}
-    documentos = set()
+    nuevos = validar_chunks(chunks)
+    documentos = {chunk["metadatos"]["doc"] for chunk in nuevos.values()}
     estrategia = (coleccion.metadata or {}).get("estrategia")
     if estrategia not in ("seccion", "fijo"):
         raise ValueError("La colección debe indicar una estrategia: seccion o fijo.")
-    for chunk in chunks:
-        id_ = chunk.get("id")
-        texto = chunk.get("text")
-        meta = chunk.get("metadatos")
-        if not isinstance(id_, str) or not id_.strip() or id_ in nuevos:
-            raise ValueError("Los IDs nuevos deben ser textos no vacíos y no repetirse.")
-        if not isinstance(texto, str) or not texto.strip() or not isinstance(meta, dict):
-            raise ValueError(f"El chunk {id_} debe tener texto y un objeto de metadatos.")
-        doc = meta.get("doc")
-        if not isinstance(doc, str) or not doc.strip():
-            raise ValueError(f"El chunk {id_} debe indicar doc en sus metadatos.")
-        if meta.get("estrategia") != estrategia:
-            raise ValueError("Los chunks y la colección deben usar la misma estrategia.")
-        if meta.get("hash_chunk") != hashlib.sha256(texto.encode("utf-8")).hexdigest()[:12]:
-            raise ValueError(f"El hash_chunk de {id_} no coincide con su texto. Volvé a generar los chunks.")
-        nuevos[id_] = chunk
-        documentos.add(doc)
+    if any(chunk["metadatos"].get("estrategia") != estrategia for chunk in nuevos.values()):
+        raise ValueError("Los chunks y la colección deben usar la misma estrategia.")
 
-    existentes = {}
+    chunks_existentes = []
     cantidad = coleccion.count()
     if cantidad:
         for doc in sorted(documentos):
             datos = coleccion.get(limit=cantidad, where={"doc": doc}, include=["documents", "metadatas"])
-            for id_, texto, meta in zip(datos["ids"], datos["documents"], datos["metadatas"]):
-                if not isinstance(texto, str) or not texto.strip() or not isinstance(meta, dict):
-                    raise ValueError(f"El chunk existente {id_} debe tener texto y metadatos.")
-                # Los registros anteriores pueden no tener hash_chunk. Se
-                # calcula en memoria, sin agregarlo a los metadatos de Chroma.
-                hash_texto = hashlib.sha256(texto.encode("utf-8")).hexdigest()[:12]
-                hash_guardado = meta.get("hash_chunk", hash_texto)
-                if hash_guardado != hash_texto:
-                    raise ValueError(f"El hash_chunk guardado de {id_} no coincide con su texto.")
-                existentes[id_] = {"metadatos": meta, "hash_chunk": hash_guardado}
+            chunks_existentes.extend(
+                {"id": id_, "text": texto, "metadatos": meta}
+                for id_, texto, meta in zip(datos["ids"], datos["documents"], datos["metadatas"])
+            )
+    existentes = validar_chunks(chunks_existentes, exigir_hash=False)
 
     grupos = {nombre: [] for nombre in ("nuevos", "modificados", "solo_metadatos", "sin_cambios", "eliminados")}
     for id_, chunk in nuevos.items():
         anterior = existentes.get(id_)
+        hash_anterior = calcular_hash(anterior["text"]) if anterior else None
         meta = chunk["metadatos"]
         meta_anterior = anterior["metadatos"] if anterior else {}
         campos = sorted(campo for campo in set(meta) | set(meta_anterior) if meta.get(campo) != meta_anterior.get(campo))
         if anterior is None:
             grupo = "nuevos"
-        elif anterior["hash_chunk"] != meta["hash_chunk"]:
+        elif hash_anterior != meta["hash_chunk"]:
             grupo = "modificados"
         elif campos:
             grupo = "solo_metadatos"
         else:
             grupo = "sin_cambios"
         grupos[grupo].append({
-            "id": id_, "hash_chunk_anterior": anterior["hash_chunk"] if anterior else None,
+            "id": id_, "hash_chunk_anterior": hash_anterior,
             "hash_chunk_nuevo": meta["hash_chunk"], "campos_metadatos": campos,
         })
     for id_ in sorted(set(existentes) - set(nuevos)):
         grupos["eliminados"].append({
-            "id": id_, "hash_chunk_anterior": existentes[id_]["hash_chunk"],
+            "id": id_, "hash_chunk_anterior": calcular_hash(existentes[id_]["text"]),
             "hash_chunk_nuevo": None, "campos_metadatos": [],
         })
     return grupos

@@ -1,10 +1,11 @@
 """Dos estrategias de chunking. El tamaño fijo se mide en tokens cl100k_base."""
 
-import hashlib
 import re
 from pathlib import Path
 
 import tiktoken
+
+from src.datos.chunks import calcular_hash, validar_chunks
 
 
 def leer_secciones(texto):
@@ -100,7 +101,7 @@ def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30, *, version
     secciones = leer_secciones(texto)
     encabezado_doc = re.search(r"(?m)^#[ \t]+(.+?)[ \t]*$", texto)
     titulo_doc = encabezado_doc.group(1).strip().rstrip("#").strip() if encabezado_doc else Path(source).stem
-    hash_doc = hashlib.sha256(texto.encode("utf-8")).hexdigest()[:12]
+    hash_doc = calcular_hash(texto)
     partes = []
 
     if strategy == "sections":
@@ -116,7 +117,6 @@ def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30, *, version
         configuracion = f"fixed-{chunk_size}-{overlap}"
 
     chunks = []
-    ids = set()
     for numero, (contenido, seccion, titulo) in enumerate(partes):
         if not contenido.strip():
             continue
@@ -127,7 +127,7 @@ def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30, *, version
             "vigente_desde": vigente_desde,
             "hash_doc": hash_doc,
             # Usa el texto exacto del chunk, incluidos sus encabezados.
-            "hash_chunk": hashlib.sha256(contenido.encode("utf-8")).hexdigest()[:12],
+            "hash_chunk": calcular_hash(contenido),
             "estrategia": "seccion" if strategy == "sections" else "fijo",
             "seccion": seccion,
             "titulo": titulo,
@@ -138,10 +138,6 @@ def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30, *, version
             chunk_id = f"{metadatos['doc']}#{seccion}"
         else:
             chunk_id = f"{source}::{configuracion}::{numero:03d}"
-        if chunk_id in ids:
-            raise ValueError(f"ID de chunk repetido: {chunk_id}. Revisá la numeración de las secciones de {source}.")
-        ids.add(chunk_id)
-
         chunk = {
             "id": chunk_id,
             "text": contenido,
@@ -151,4 +147,5 @@ def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30, *, version
         if strategy == "fixed":
             chunk.update(chunk_size=chunk_size, overlap=overlap)
         chunks.append(chunk)
+    validar_chunks(chunks)
     return chunks
