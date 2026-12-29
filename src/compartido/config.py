@@ -44,6 +44,9 @@ class AppConfig:
 
     def __init__(self, config_path: Path, prompt_path: Path | None = None):
         settings = self._leer_configuracion(config_path)
+        self.rag = settings.get("RAG", {})
+        if not isinstance(self.rag, dict):
+            raise ValueError("RAG debe ser una tabla en config.toml.")
         self.model_order = ModelOrder(settings.get("LLM_PROVIDERS"))
         self.llm_prices = self._leer_precios(settings)
         prompt_file = prompt_path if prompt_path is not None else self._leer_texto(settings, "PROMPT_FILE")

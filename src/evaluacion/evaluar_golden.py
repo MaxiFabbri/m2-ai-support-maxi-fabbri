@@ -25,7 +25,7 @@ from src.evaluacion.metricas_retrieval import metricas, resumir_metricas, valida
 from src.evaluacion.relevancia_correctitud import (
     JuezRelevanciaCorrectitud, resumir_relevancia_correctitud,
 )
-from src.rag.generation import GeneradorRespuestas
+from src.rag.generation import GeneradorRespuestas, crear_router_generacion
 from src.compartido.llm.router import Router
 
 
@@ -239,37 +239,41 @@ def main():
     parser = argparse.ArgumentParser(description="Evalúa retrieval, generación, faithfulness, relevancia y correctitud con los tres buscadores.")
     parser.add_argument("archivo", nargs="?", type=Path, default=Path("evals/dataset.jsonl"), help="Golden JSONL (default: evals/dataset.jsonl).")
     parser.add_argument("--collection", required=True, help="Colección a evaluar.")
-    parser.add_argument("--provider", choices=["openai", "gemini", "nvidia"], help="Proveedor de generación; por defecto el primero de LLM_PROVIDERS.")
+    parser.add_argument("--provider", choices=["openai", "gemini", "nvidia"], help="Proveedor de generación; por defecto RAG.PROVIDER o LLM_PROVIDERS.")
+    parser.add_argument("--model", help="Modelo de generación; por defecto RAG.MODEL o el MODEL_ID de .env.")
+    parser.add_argument("--prompt", type=Path, help="Prompt de generación relativo a la raíz; por defecto RAG.PROMPT_FILE.")
     parser.add_argument("--judge-provider", choices=["openai", "gemini", "nvidia"], help="Proveedor de ambos jueces; por defecto el mismo elegido para generación.")
     parser.add_argument("--k", type=int, nargs="+", default=[3, 5], help="Valores de k a evaluar (default: 3 5).")
-    parser.add_argument("--candidatos", type=int, default=20, help="Candidatos por buscador, al menos el mayor k (default: 20).")
-    parser.add_argument("--rrf-constant", type=int, default=60, help="Constante RRF, desde 1 (default: 60).")
-    parser.add_argument("--db-path", type=Path, default=Path("data/chroma"), help="Carpeta de la base (default: data/chroma).")
+    parser.add_argument("--candidatos", type=int, help="Candidatos por buscador, al menos el mayor k; por defecto RAG.CANDIDATOS.")
+    parser.add_argument("--rrf-constant", type=int, help="Constante RRF; por defecto RAG.RRF_CONSTANT.")
+    parser.add_argument("--db-path", type=Path, help="Carpeta de la base relativa a la raíz; por defecto RAG.DB_PATH.")
     args = parser.parse_args()
     valores_k = sorted(set(args.k))
-    if min(valores_k) <= 0 or args.candidatos < max(valores_k) or args.rrf_constant < 1:
-        parser.error("k debe ser positivo; candidatos debe ser al menos el mayor k; rrf-constant debe ser al menos 1.")
+    if min(valores_k) <= 0:
+        parser.error("k debe ser positivo.")
+    if args.model is not None and not args.model.strip():
+        parser.error("model debe tener contenido.")
     raiz = RAIZ
-    directorio = raiz / args.db_path
-
     try:
         consultas = cargar_golden(raiz / args.archivo)
-        coleccion = abrir_coleccion(args.collection, directorio)
         load_dotenv(raiz / ".env")
         config = AppConfig(raiz / "config/config.toml")
-        router_generacion = Router(config, provider=args.provider)
-        router_generacion.stage = "generation"
-        router_juez = Router(config, provider=args.judge_provider or args.provider)
+        directorio = raiz / Path(args.db_path if args.db_path is not None else config.rag.get("DB_PATH", "data/chroma"))
+        coleccion = abrir_coleccion(args.collection, directorio)
+        candidatos = args.candidatos if args.candidatos is not None else config.rag.get("CANDIDATOS", 20)
+        constante = args.rrf_constant if args.rrf_constant is not None else config.rag.get("RRF_CONSTANT", 60)
+        router_generacion = crear_router_generacion(config, args.provider, args.model)
+        router_juez = Router(config, provider=args.judge_provider or router_generacion.primary)
         router_juez.stage = "faithfulness"
-        router_calidad = Router(config, provider=args.judge_provider or args.provider)
+        router_calidad = Router(config, provider=args.judge_provider or router_generacion.primary)
         router_calidad.stage = "relevancia_correctitud"
-        generador = GeneradorRespuestas(router_generacion)
+        generador = GeneradorRespuestas(router_generacion, args.prompt)
         juez = JuezFaithfulness(router_juez)
         juez_calidad = JuezRelevanciaCorrectitud(router_calidad)
         print(f"Evaluando el golden con la colección {coleccion.name}...")
         evaluaciones = evaluar_golden(
             consultas, coleccion, valores_k=valores_k,
-            candidatos=args.candidatos, constante=args.rrf_constant,
+            candidatos=candidatos, constante=constante,
             generador=generador, juez=juez, juez_calidad=juez_calidad,
         )
         datos_coleccion = coleccion.metadata or {}
@@ -280,14 +284,15 @@ def main():
         print(f"NPZ de origen: {datos_coleccion.get('indice', 'sin indicar')}")
         print(f"Golden: {args.archivo}")
         print(f"Preguntas: {len(consultas)} totales | {len(consultas) - fuera_de_base} con evidencia | {fuera_de_base} fuera de base")
-        print(f"Candidatos por buscador: {args.candidatos} | Constante RRF: {args.rrf_constant}")
+        print(f"Candidatos por buscador: {candidatos} | Constante RRF: {constante}")
         for etiqueta, componente in (
             ("Generador", generador),
             ("Juez de faithfulness", juez),
             ("Juez de relevancia/correctitud", juez_calidad),
         ):
             proveedor = componente.router.primary
-            modelo = os.getenv(f"{proveedor.upper()}_MODEL_ID", "").strip() or "sin indicar"
+            adaptador = componente.router.adapters[proveedor]
+            modelo = adaptador.model or adaptador.model_override or os.getenv(f"{proveedor.upper()}_MODEL_ID", "").strip() or "sin indicar"
             print(f"{etiqueta}: {proveedor} | Modelo: {modelo}")
             print(f"Prompt: {componente.archivo_prompt.name} | Versión: {componente.version}")
         mostrar_resumen(evaluaciones, valores_k)

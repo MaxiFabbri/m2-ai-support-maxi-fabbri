@@ -25,6 +25,8 @@ class QueryLog:
         self.category = None
         self.confidence = None
         self.actions = None
+        self.citas = None
+        self.abstencion = None
         self.rejection_cause = None
         self.error_type = None
 
@@ -49,6 +51,13 @@ class QueryLog:
     def record_input_fallback(self, provider: str, error: Exception) -> None:
         self.input_fallback = {"proveedor": provider, "tipo_error_principal": type(error).__name__}
 
+    def approve_rag(self, response) -> None:
+        """Registra el contrato de RAG sin inventar categoría ni confianza."""
+        self.action = "Allow"
+        self.response = response.respuesta
+        self.citas = response.citas.copy()
+        self.abstencion = response.abstencion
+
     def record_support_model(self, provider: str, model: str | None, error: Exception | None = None) -> None:
         self.support_models.append({
             "proveedor": provider,
@@ -63,6 +72,8 @@ class QueryLog:
         self.category = None
         self.confidence = None
         self.actions = None
+        self.citas = None
+        self.abstencion = None
         if self.action == "Allow":
             self.action = "Error"
 
@@ -94,6 +105,9 @@ class QueryLog:
             record["categoria"] = self.category
             record["confidence"] = self.confidence
             record["actions"] = self.actions
+        if self.citas is not None:
+            record["citas"] = self.citas
+            record["abstencion"] = self.abstencion
         if self.error_type is not None:
             record["tipo_error"] = self.error_type
         if self.only_moderation:

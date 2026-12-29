@@ -1,27 +1,33 @@
-"""Flujo de M1, pendiente de adaptar a RAG. Ejecutar: python -m src.rag.main."""
+"""CLI RAG configurable. Ejecutar: python -m src.rag \"¿Cómo activo MFA?\"."""
 
+import json
+import os
+import sys
+from contextlib import redirect_stdout
+from pathlib import Path
 from time import perf_counter
 
 from dotenv import load_dotenv
 
 from src.compartido.rutas import RAIZ
-from src.rag.cli import SupportCLI
+from src.rag.cli import RAGCLI
+from src.rag.busqueda.buscar import buscar
+from src.rag.generation import GeneradorRespuestas, crear_router_generacion
 from src.compartido.config import AppConfig
+from src.compartido.datos.chroma_db import abrir_coleccion
 from src.compartido.errors import ErrorAplicacion
 from src.compartido.guardrails.input_moderation import moderation_middleware
 from src.compartido.guardrails.moderation_policy import load_thresholds
 from src.compartido.guardrails.output_moderation import OutputModerator
-from src.compartido.llm.prompt_builder import PromptBuilder
 from src.compartido.registros.query_log import QueryLog
 from src.compartido.registros.metrics_log import MetricsLog
-from src.compartido.llm.router import Router
 
 
-class SupportFlow:
-    """Separa las etapas de una consulta usando los componentes existentes."""
+class RAGFlow:
+    """Coordina configuración, controles de M1, búsqueda y generación RAG."""
 
     def __init__(self):
-        self.cli = SupportCLI()
+        self.cli = RAGCLI()
         self.project_dir = RAIZ
         self.query_log = None
         self.response = None
@@ -37,11 +43,37 @@ class SupportFlow:
             only_moderation=self.solo_moderacion,
         )
         self.query_log.set_stage("configuracion")
-        self.config = AppConfig(self.project_dir / "config" / "config.toml", prompt_path=args.prompt)
+        self.config = AppConfig(self.project_dir / "config" / "config.toml")
         self.metrics.prices = self.config.llm_prices
         self.query_log.path = self.config.log_path
         load_dotenv(self.project_dir / ".env")
         self.thresholds = load_thresholds()
+        if not self.solo_moderacion:
+            self.configurar_rag(args)
+
+    def configurar_rag(self, args) -> None:
+        """Resuelve parámetros sobre los valores predeterminados de config.toml."""
+        opciones = self.config.rag
+        self.buscador = args.buscador if args.buscador is not None else opciones.get("BUSCADOR", "hibrida")
+        self.nombre_coleccion = args.collection if args.collection is not None else opciones.get("COLECCION", "nubbix_openai_sections")
+        self.k = args.k if args.k is not None else opciones.get("TOP_K", 5)
+        self.candidatos = args.candidatos if args.candidatos is not None else opciones.get("CANDIDATOS", 20)
+        self.constante = args.rrf_constant if args.rrf_constant is not None else opciones.get("RRF_CONSTANT", 60)
+        if self.buscador not in ("hibrida", "vectorial", "bm25"):
+            raise ValueError("RAG.BUSCADOR debe ser hibrida, vectorial o bm25.")
+        if not isinstance(self.nombre_coleccion, str) or not self.nombre_coleccion.strip():
+            raise ValueError("Indicá una colección en RAG.COLECCION o con --collection.")
+        self.nombre_coleccion = self.nombre_coleccion.strip()
+        for nombre, valor in (("TOP_K", self.k), ("CANDIDATOS", self.candidatos), ("RRF_CONSTANT", self.constante)):
+            if type(valor) is not int or valor <= 0:
+                raise ValueError(f"RAG.{nombre} debe ser un entero mayor que cero.")
+        if self.buscador == "hibrida" and self.candidatos < self.k:
+            raise ValueError("En la búsqueda híbrida, candidatos debe ser mayor o igual que k.")
+        directorio = args.db_path if args.db_path is not None else opciones.get("DB_PATH", "data/chroma")
+        self.directorio_chroma = self.project_dir / Path(directorio)
+        self.router = crear_router_generacion(self.config, args.provider, args.model)
+        self.router.metrics = self.metrics
+        self.generador = GeneradorRespuestas(self.router, args.prompt)
 
     def guardrail_entrada(self) -> None:
         """Sanitiza y modera la consulta antes de preparar el prompt."""
@@ -53,29 +85,42 @@ class SupportFlow:
             self.query_log.approve()
 
     def consultar_modelo(self) -> None:
-        """Prepara el prompt y obtiene una respuesta validada de la LLM principal."""
-        self.query_log.set_stage("configuracion")
-        builder = PromptBuilder(self.consulta, self.config.prompt_path)
-        messages = builder.build_messages()
-        self.router = Router(self.config)
-        self.router.metrics = self.metrics
-        self.query_log.set_stage("falla_modelo")
-        self.response = self.router.obtener_respuesta_validada(
-            messages, builder.parameters, query_log=self.query_log,
+        """Recupera chunks y genera con exactamente ese contexto y sus IDs."""
+        self.query_log.set_stage("busqueda")
+        self.coleccion = abrir_coleccion(self.nombre_coleccion, self.directorio_chroma)
+        self.chunks = buscar(
+            self.consulta, self.coleccion, metodo=self.buscador, k=self.k,
+            candidatos=self.candidatos, constante=self.constante,
         )
+        self.query_log.set_stage("generacion")
+        self.response = self.generador.generar_json(self.consulta, self.chunks)
+        adaptador = self.router.adapters[self.router.primary]
+        self.modelo = adaptador.model or adaptador.model_override or os.getenv(f"{self.router.primary.upper()}_MODEL_ID", "").strip() or None
+        self.query_log.record_support_model(self.router.primary, self.modelo)
 
     def guardrail_salida(self) -> None:
-        """Sanitiza y modera answer y actions antes de aprobar la respuesta."""
-        output_text = "\n".join([self.response.answer] + self.response.actions)
+        """Conserva la moderación de M1 sobre el texto generado con sus citas."""
+        output_text = self.response.respuesta
         moderator = OutputModerator(self.config, self.router, self.metrics)
         moderator.moderate(output_text, self.thresholds, query_log=self.query_log)
-        self.query_log.approve(self.response)
+        self.query_log.approve_rag(self.response)
 
-    def mostrar_resultados(self) -> None:
-        """Muestra el JSON aprobado cuando se ejecutó el flujo completo."""
-        if self.response is None:
-            return
-        self.cli.show_response(self.response.model_dump_json(), self.router.obtener_usage())
+    def preparar_resultado(self) -> dict:
+        """Incluye las opciones utilizadas para poder comparar configuraciones."""
+        if self.solo_moderacion:
+            return {"solo_moderacion": True, "accion": self.query_log.action}
+        resultado = self.response.model_dump()
+        metadatos = self.coleccion.metadata or {}
+        resultado["configuracion"] = {
+            "buscador": self.buscador, "coleccion": self.coleccion.name, "top_k": self.k,
+            "proveedor": self.router.primary, "modelo": self.modelo,
+            "modelo_embeddings": metadatos.get("modelo"),
+            "embedding_config": json.loads(metadatos.get("embedding_config", "{}")),
+            "prompt": self.generador.archivo_prompt.name, "version_prompt": self.generador.version,
+        }
+        if self.buscador == "hibrida":
+            resultado["configuracion"].update({"candidatos": self.candidatos, "rrf_constant": self.constante})
+        return resultado
 
     def mostrar_error(self, error: Exception) -> None:
         """Registra el fallo y muestra el error tipado con el mensaje apropiado."""
@@ -100,13 +145,11 @@ class SupportFlow:
             self.cli.show_error(error, detail="No se pudo guardar el log de la consulta.")
 
     def finalizar(self, started: float) -> None:
-        """Guarda la consulta, muestra el resultado y cierra sus métricas."""
+        """Guarda la consulta y cierra sus métricas antes de mostrar el JSON."""
         if self.query_log is None:
             return  # --help y errores de argumentos no llegaron a crear una consulta.
         try:
             self.guardar_log()
-            if self.metrics.status == "success":
-                self.mostrar_resultados()
         except Exception as error:
             self.mostrar_error(error)
         finally:
@@ -117,8 +160,8 @@ class SupportFlow:
         if self.metrics.status == "pending":
             self.metrics.status = "error"
             self.metrics.error_type = "InterruptedError"
-        # Incluye la impresión del resultado y las esperas, no la escritura
-        # de este mismo registro ni el arranque de Python y sus imports.
+        # Incluye el flujo y sus esperas, no la impresión del JSON ni la
+        # escritura de este mismo registro ni el arranque de Python.
         self.metrics.latency_s = round(perf_counter() - started, 6)
         try:
             self.metrics.save()
@@ -129,18 +172,26 @@ class SupportFlow:
 def main() -> None:
     """Coordina los pasos para responder una consulta desde la terminal."""
     started = perf_counter()
-    flow = SupportFlow()
+    flow = RAGFlow()
+    resultado = None
     try:
-        flow.recolectar_datos()
-        flow.guardrail_entrada()
-        if not flow.solo_moderacion:
-            flow.consultar_modelo()
-            flow.guardrail_salida()
-        flow.metrics.status = "success"
+        # Los mensajes de progreso de los buscadores van a stderr. stdout
+        # queda reservado al único JSON aprobado, para poder redirigirlo.
+        with redirect_stdout(sys.stderr):
+            flow.recolectar_datos()
+            flow.guardrail_entrada()
+            if not flow.solo_moderacion:
+                flow.consultar_modelo()
+                flow.guardrail_salida()
+            resultado = flow.preparar_resultado()
+            flow.metrics.status = "success"
     except Exception as error:
         flow.mostrar_error(error)
     finally:
-        flow.finalizar(started)
+        with redirect_stdout(sys.stderr):
+            flow.finalizar(started)
+    if flow.metrics.status == "success" and resultado is not None:
+        flow.cli.show_response(resultado)
 
 
 if __name__ == "__main__":

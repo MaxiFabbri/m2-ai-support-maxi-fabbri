@@ -36,6 +36,16 @@ class QueryRewritingResponse(BaseModel):
     consulta: str = Field(min_length=1)
 
 
+class RAGResponse(BaseModel):
+    """Respuesta RAG con IDs de citas verificados contra los chunks recuperados."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+    respuesta: str = Field(min_length=1)
+    citas: list[str]
+    abstencion: bool
+
+
 class MultiQueryResponse(BaseModel):
     """Entre una y tres variantes de texto no vacías, sin campos adicionales."""
 

@@ -46,3 +46,18 @@ OUTPUT_MODERATION_PROMPT_FILE = "../prompts/output_moderation.yaml"
 
 # Una entrada JSON por consulta, incluidas las que se rechazan.
 LOG_FILE = "../data/logs/queries.jsonl"
+
+# Valores de la CLI RAG. Los parámetros del comando tienen prioridad.
+# La colección determina el modelo y la configuración de embeddings.
+# Las rutas de esta tabla son relativas a la raíz del proyecto.
+[RAG]
+BUSCADOR = "hibrida" # hibrida, vectorial o bm25
+COLECCION = "nubbix_openai_sections"
+TOP_K = 5
+CANDIDATOS = 20
+RRF_CONSTANT = 60
+# Vacíos: usa el primer LLM_PROVIDERS y su MODEL_ID de .env.
+PROVIDER = ""
+MODEL = ""
+PROMPT_FILE = "prompts/generation_v1.yaml"
+DB_PATH = "data/chroma"
