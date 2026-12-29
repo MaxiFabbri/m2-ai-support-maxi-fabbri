@@ -64,10 +64,64 @@ def generar_embeddings(chunks, generar_vectores, modelo, tamano_lote=16):
     return resultado
 
 
-def main():
-    """Genera embeddings con el proveedor elegido y guarda solo el NPZ."""
+def crear_indice(archivo, proveedor=None, modelo=None, max_seq_length=None, tamano_lote=16):
+    """Genera embeddings de un JSONL, guarda el NPZ y devuelve su ruta."""
     raiz = RAIZ
     load_dotenv(raiz / ".env")
+    if type(tamano_lote) is not int or not 1 <= tamano_lote <= 32:
+        raise ValueError("batch-size debe estar entre 1 y 32.")
+    entrada = raiz / Path(archivo)
+
+    # Leemos solo la opción de embeddings, sin cargar el flujo del chatbot.
+    with (raiz / "config" / "config.toml").open("rb") as archivo_config:
+        configuracion = tomllib.load(archivo_config)
+    nombre_proveedor = proveedor or configuracion.get("EMBEDDING_PROVIDER")
+    if not isinstance(nombre_proveedor, str) or nombre_proveedor.strip().lower() not in {"openai", "local"}:
+        raise ValueError('EMBEDDING_PROVIDER debe ser "openai" o "local" en config/config.toml.')
+    nombre_proveedor = nombre_proveedor.strip().lower()
+    config_embedding = {"provider": nombre_proveedor}
+    if nombre_proveedor == "openai":
+        modelo = modelo if modelo is not None else os.getenv("OPENAI_EMBEDDING_MODEL_ID", "text-embedding-3-small")
+        if max_seq_length is not None:
+            raise ValueError("--max-seq-length solo se usa con --provider local.")
+    else:
+        modelo = modelo if modelo is not None else os.getenv(
+            "LOCAL_EMBEDDING_MODEL_ID", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        )
+        max_seq_length = max_seq_length if max_seq_length is not None else configuracion.get("LOCAL_EMBEDDING_MAX_SEQ_LENGTH", 128)
+        config_embedding.update({"max_seq_length": max_seq_length, "normalize_embeddings": True})
+    modelo = modelo.strip()
+    validar_config_embedding(modelo, config_embedding)
+
+    # Cada modelo y ventana local tiene sus propios archivos para comparar.
+    nombre_modelo = re.sub(r"[^A-Za-z0-9._-]+", "_", modelo.rsplit("/", 1)[-1])
+    nombre_salida = f"{entrada.stem}_{nombre_proveedor}_{nombre_modelo}"
+    if nombre_proveedor == "local":
+        nombre_salida += f"_len{max_seq_length}"
+    salida_npz = siguiente_indice(raiz / "data/indices" / f"{nombre_salida}.npz")
+
+    chunks = cargar_chunks(entrada)
+    print(f"Proveedor: {nombre_proveedor} | Modelo: {modelo} | Chunks: {len(chunks)}")
+    print(f"NPZ de salida: {salida_npz}")
+    generar_vectores = preparar_generador_embeddings(modelo, config_embedding, [chunk["text"] for chunk in chunks])
+    if nombre_proveedor == "local":
+        print("El NPZ conserva el texto completo, aunque el vector represente solo el inicio si se trunca.")
+
+    # El tiempo mide la generación, sin incluir la carga/descarga del modelo.
+    inicio = perf_counter()
+    resultado = generar_embeddings(chunks, generar_vectores, modelo, tamano_lote)
+    segundos = perf_counter() - inicio
+    for chunk in resultado:
+        chunk["embedding_config"] = config_embedding
+    print(f"{len(resultado)} vectores de {len(resultado[0]['embedding'])} dimensiones | Generación: {segundos:.2f} s")
+    if nombre_proveedor == "local":
+        print("Costo por llamada a API: 0 (ejecución local).")
+    guardar_indice_npz(resultado, salida_npz)
+    return salida_npz
+
+
+def main():
+    """Genera embeddings con el proveedor elegido y guarda solo el NPZ."""
     parser = argparse.ArgumentParser(description="Genera embeddings de un JSONL de chunks con OpenAI o un modelo local.")
     parser.add_argument("archivo", type=Path, help="JSONL creado por el comando de chunking.")
     parser.add_argument("--provider", choices=["openai", "local"], help="Reemplaza EMBEDDING_PROVIDER de config/config.toml para esta ejecución.")
@@ -77,54 +131,12 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.batch_size <= 32:
         parser.error("batch-size debe estar entre 1 y 32.")
-    entrada = raiz / args.archivo
 
     try:
-        # Leemos solo la opción de embeddings, sin cargar el flujo del chatbot.
-        with (raiz / "config" / "config.toml").open("rb") as archivo_config:
-            configuracion = tomllib.load(archivo_config)
-        nombre_proveedor = args.provider or configuracion.get("EMBEDDING_PROVIDER")
-        if not isinstance(nombre_proveedor, str) or nombre_proveedor.strip().lower() not in {"openai", "local"}:
-            raise ValueError('EMBEDDING_PROVIDER debe ser "openai" o "local" en config/config.toml.')
-        nombre_proveedor = nombre_proveedor.strip().lower()
-        config_embedding = {"provider": nombre_proveedor}
-        if nombre_proveedor == "openai":
-            modelo = args.model if args.model is not None else os.getenv("OPENAI_EMBEDDING_MODEL_ID", "text-embedding-3-small")
-            if args.max_seq_length is not None:
-                raise ValueError("--max-seq-length solo se usa con --provider local.")
-        else:
-            modelo = args.model if args.model is not None else os.getenv(
-                "LOCAL_EMBEDDING_MODEL_ID", "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
-            )
-            max_seq_length = args.max_seq_length if args.max_seq_length is not None else configuracion.get("LOCAL_EMBEDDING_MAX_SEQ_LENGTH", 128)
-            config_embedding.update({"max_seq_length": max_seq_length, "normalize_embeddings": True})
-        modelo = modelo.strip()
-        validar_config_embedding(modelo, config_embedding)
-
-        # Cada modelo y ventana local tiene sus propios archivos para comparar.
-        nombre_modelo = re.sub(r"[^A-Za-z0-9._-]+", "_", modelo.rsplit("/", 1)[-1])
-        nombre_salida = f"{entrada.stem}_{nombre_proveedor}_{nombre_modelo}"
-        if nombre_proveedor == "local":
-            nombre_salida += f"_len{max_seq_length}"
-        salida_npz = siguiente_indice(raiz / "data/indices" / f"{nombre_salida}.npz")
-
-        chunks = cargar_chunks(entrada)
-        print(f"Proveedor: {nombre_proveedor} | Modelo: {modelo} | Chunks: {len(chunks)}")
-        print(f"NPZ de salida: {salida_npz}")
-        generar_vectores = preparar_generador_embeddings(modelo, config_embedding, [chunk["text"] for chunk in chunks])
-        if nombre_proveedor == "local":
-            print("El NPZ conserva el texto completo, aunque el vector represente solo el inicio si se trunca.")
-
-        # El tiempo mide la generación, sin incluir la carga/descarga del modelo.
-        inicio = perf_counter()
-        resultado = generar_embeddings(chunks, generar_vectores, modelo, args.batch_size)
-        segundos = perf_counter() - inicio
-        for chunk in resultado:
-            chunk["embedding_config"] = config_embedding
-        print(f"{len(resultado)} vectores de {len(resultado[0]['embedding'])} dimensiones | Generación: {segundos:.2f} s")
-        if nombre_proveedor == "local":
-            print("Costo por llamada a API: 0 (ejecución local).")
-        guardar_indice_npz(resultado, salida_npz)
+        crear_indice(
+            args.archivo, proveedor=args.provider, modelo=args.model,
+            max_seq_length=args.max_seq_length, tamano_lote=args.batch_size,
+        )
     except (OSError, ValueError, ErrorAplicacion) as error:
         parser.exit(1, f"Error: {error}\n")
     except OpenAIError as error:

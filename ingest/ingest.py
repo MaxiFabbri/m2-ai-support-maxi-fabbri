@@ -48,48 +48,56 @@ def cargar_metadatos_corpus(archivo):
     return metadatos
 
 
+def procesar_corpus(carpeta, strategy, chunk_size=120, overlap=30):
+    """Genera el JSONL de chunks del corpus y devuelve su ruta."""
+    if strategy not in ("sections", "fixed"):
+        raise ValueError("La estrategia debe ser sections o fixed.")
+    if strategy == "fixed" and (chunk_size <= 0 or not 0 <= overlap < chunk_size):
+        raise ValueError("Se requiere chunk-size > 0 y 0 <= overlap < chunk-size.")
+    print(f"Corpus: {carpeta} | Estrategia: {strategy} | Chunk-size: {chunk_size} | Overlap: {overlap}")
+    if strategy == "sections":
+        nombre = "nubbix_sections"
+    else:
+        nombre = f"nubbix_fixed_{chunk_size}_{overlap}"
+
+    documentos = cargar_corpus(RAIZ / Path(carpeta))
+    # Esta fecha corresponde al documento, no al momento de generar el chunk.
+    metadatos_corpus = cargar_metadatos_corpus(RAIZ / "data" / "corpus_metadata.json")
+    chunks = []
+    for documento in documentos:
+        if documento["source"] not in metadatos_corpus:
+            raise ValueError(f"Faltan los metadatos de {documento['source']} en data/corpus_metadata.json.")
+        metadatos_documento = metadatos_corpus[documento["source"]]
+        print(f"Procesando {documento['source']} ({len(documento['text'])} caracteres)...")
+        partes = crear_chunks(
+            documento["text"], documento["source"], strategy, chunk_size, overlap,
+            version=metadatos_documento["version"],
+            vigente_desde=metadatos_documento["vigente_desde"],
+        )
+        print(f"{documento['source']}: {len(partes)} chunks")
+        chunks.extend(partes)
+    if not chunks:
+        raise ValueError("La estrategia no produjo chunks con contenido.")
+
+    destino = RAIZ / "data" / "chunks" / f"{nombre}.jsonl"
+    guardar_jsonl(chunks, destino)
+    print(f"Total: {len(chunks)} chunks | Estrategia: {strategy}")
+    print(f"Chunks exportados: {destino}")
+    if len(chunks) < 20:
+        print("Aviso: la consigna exige al menos 20 chunks con alguna de las dos estrategias.")
+    return destino
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Ingesta del corpus de Nubbix.")
+    parser = argparse.ArgumentParser(description="Genera los chunks del corpus de Nubbix.")
     parser.add_argument("--strategy", choices=["sections", "fixed"], required=True)
     parser.add_argument("--chunk-size", type=int, default=120, help="Tokens por ventana fija (default: 120).")
     parser.add_argument("--overlap", type=int, default=30, help="Tokens compartidos entre ventanas fijas (default: 30).")
     parser.add_argument("--corpus-dir", type=Path, default=Path("data/corpus"))
     args = parser.parse_args()
 
-    print(f"Corpus: {args.corpus_dir} | Estrategia: {args.strategy} | Chunk-size: {args.chunk_size} | Overlap: {args.overlap}")
-    if args.strategy == "fixed" and (args.chunk_size <= 0 or not 0 <= args.overlap < args.chunk_size):
-        parser.error("Se requiere chunk-size > 0 y 0 <= overlap < chunk-size.")
-    if args.strategy == "sections":
-        coleccion = "nubbix_sections"
-    else:
-        coleccion = f"nubbix_fixed_{args.chunk_size}_{args.overlap}"
-
     try:
-        documentos = cargar_corpus(RAIZ / args.corpus_dir)
-        # Esta fecha corresponde al documento, no al momento de generar el chunk.
-        metadatos_corpus = cargar_metadatos_corpus(RAIZ / "data" / "corpus_metadata.json")
-        chunks = []
-        for documento in documentos:
-            if documento["source"] not in metadatos_corpus:
-                raise ValueError(f"Faltan los metadatos de {documento['source']} en data/corpus_metadata.json.")
-            metadatos_documento = metadatos_corpus[documento["source"]]
-            print(f"Procesando {documento['source']} ({len(documento['text'])} caracteres)...")
-            partes = crear_chunks(
-                documento["text"], documento["source"], args.strategy, args.chunk_size, args.overlap,
-                version=metadatos_documento["version"],
-                vigente_desde=metadatos_documento["vigente_desde"],
-            )
-            print(f"{documento['source']}: {len(partes)} chunks")
-            chunks.extend(partes)
-        if not chunks:
-            raise ValueError("La estrategia no produjo chunks con contenido.")
-
-        destino = RAIZ / "data" / "chunks" / f"{coleccion}.jsonl"
-        guardar_jsonl(chunks, destino)
-        print(f"Total: {len(chunks)} chunks | Estrategia: {args.strategy}")
-        print(f"Chunks exportados: {destino}")
-        if len(chunks) < 20:
-            print("Aviso: la consigna exige al menos 20 chunks con alguna de las dos estrategias.")
+        procesar_corpus(args.corpus_dir, args.strategy, args.chunk_size, args.overlap)
         print("Chunking terminado: los archivos JSONL están listos para revisar.")
     except (OSError, ValueError) as error:
         parser.exit(1, f"Error: {error}\n")
