@@ -5,7 +5,6 @@ resultados. La referencia viene del golden o se entrega como texto explícito.
 """
 
 import argparse
-import json
 from pathlib import Path
 from statistics import mean
 from time import perf_counter
@@ -15,21 +14,10 @@ from pydantic import ValidationError
 
 from src.config import AppConfig
 from src.errors import ContratoInvalidoError, ErrorAplicacion
-from src.evaluacion.metricas_retrieval import validar_evidencia
 from src.llm.call_handler import CallHandler
 from src.llm.prompt_yaml import cargar_prompt_yaml
 from src.llm.router import Router
 from src.schemas import RelevanciaCorrectitudResponse
-
-
-def preparar_referencia(evidencia):
-    """Representa las evidencias del golden sin perder sus alternativas."""
-    validar_evidencia(evidencia)
-    grupos = [
-        {"grupo": numero, "alternativas": alternativas}
-        for numero, alternativas in enumerate(evidencia, start=1)
-    ]
-    return json.dumps(grupos, ensure_ascii=False)
 
 
 def resumir_relevancia_correctitud(evaluaciones):
