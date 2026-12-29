@@ -1,4 +1,4 @@
-"""Evalúa retrieval y respuestas con los dos jueces, sin exportar archivos.
+"""Evalúa retrieval, respuestas y rechazo fuera de base, sin exportar archivos.
 
 Ejemplo desde la raíz:
 python -m evals.runner --collection nubbix_openai_sections
@@ -22,6 +22,7 @@ from src.compartido.datos.chroma_db import abrir_coleccion
 from src.compartido.errors import ErrorAplicacion
 from src.evaluacion.faithfulness import JuezFaithfulness, resumir_faithfulness
 from src.evaluacion.metricas_retrieval import metricas, resumir_metricas, validar_evidencia
+from src.evaluacion.metricas_rechazo import resumir_rechazo
 from src.evaluacion.relevancia_correctitud import (
     JuezRelevanciaCorrectitud, resumir_relevancia_correctitud,
 )
@@ -47,6 +48,12 @@ INDICADORES_CALIDAD = (
     ("correctitud", "Correctitud@k", ".2f", "Promedio de 1 a 5 de la concordancia con la respuesta de referencia del golden."),
     ("evaluables", "Evaluables", "d", "Casos con ambos puntajes válidos, incluidas las abstenciones evaluadas."),
     ("errores", "Errores", "d", "Fallos de generación o del juez de relevancia/correctitud; se excluyen de sus promedios."),
+)
+INDICADORES_RECHAZO = (
+    ("rechazo", "Rechazo@k", ".1%", "Preguntas fuera de base: rechazos correctos dividido por generaciones evaluables."),
+    ("rechazos_correctos", "Correctos", "d", "Respuestas fuera de base que coinciden con la frase exacta de abstención del prompt."),
+    ("evaluables", "Evaluables", "d", "Preguntas fuera de base con generación válida, aunque falle alguno de los jueces."),
+    ("errores", "Errores", "d", "Fallos de generación, incluidas citas inválidas; no cuentan como rechazo y se excluyen del porcentaje."),
 )
 
 
@@ -98,16 +105,18 @@ def cargar_golden(archivo):
 
 
 def generar_y_evaluar(pregunta, chunks, referencia, generador, juez, juez_calidad):
-    """Genera una vez y evalúa esa respuesta con dos juicios independientes."""
+    """Genera una vez, conserva la abstención y aplica dos juicios independientes."""
     resultado = {
-        "respuesta": None, "faithfulness": None,
+        "respuesta": None, "abstencion": None, "faithfulness": None,
         "afirmaciones": [], "motivo": None,
         "relevancia": None, "correctitud": None,
         "error_generacion": None, "error_faithfulness": None,
         "error_relevancia_correctitud": None,
     }
     try:
-        resultado["respuesta"] = generador.generar(pregunta, chunks)
+        respuesta = generador.generar_json(pregunta, chunks)
+        resultado["respuesta"] = respuesta.respuesta
+        resultado["abstencion"] = respuesta.abstencion
     except ErrorAplicacion as error:
         resultado["error_generacion"] = f"Generación: {error}"
         return resultado
@@ -198,8 +207,9 @@ def mostrar_tabla(evaluaciones, k, indicadores, resumir):
 
 
 def mostrar_resumen(evaluaciones, valores_k):
-    """Separa retrieval, fidelidad al contexto y calidad contra el golden."""
+    """Separa retrieval, fidelidad, calidad y rechazo de preguntas fuera de base."""
     retrieval = [fila for fila in evaluaciones if not fila["fuera_de_base"]]
+    fuera_de_base = [fila for fila in evaluaciones if fila["fuera_de_base"]]
     for k in valores_k:
         print(f"\nk = {k} | Retrieval")
         mostrar_tabla(retrieval, k, INDICADORES, resumir_metricas)
@@ -207,18 +217,23 @@ def mostrar_resumen(evaluaciones, valores_k):
         mostrar_tabla(evaluaciones, k, INDICADORES_GENERACION, resumir_faithfulness)
         print(f"\nk = {k} | Relevancia y correctitud (escala de 1 a 5)")
         mostrar_tabla(evaluaciones, k, INDICADORES_CALIDAD, resumir_relevancia_correctitud)
+        print(f"\nk = {k} | Rechazo correcto de preguntas fuera de base")
+        mostrar_tabla(fuera_de_base, k, INDICADORES_RECHAZO, resumir_rechazo)
 
     print("\nReferencias de los indicadores:")
     for grupo, indicadores in (
         ("Retrieval", INDICADORES),
         ("Faithfulness", INDICADORES_GENERACION),
         ("Relevancia/correctitud", INDICADORES_CALIDAD),
+        ("Rechazo fuera de base", INDICADORES_RECHAZO),
     ):
         print(f"  {grupo}:")
         for _, titulo, _, descripcion in indicadores:
             print(f"    {titulo}: {descripcion}")
     print("Faithfulness: Evaluables + No evaluables + Errores = Preguntas.")
     print("Relevancia/correctitud: Evaluables + Errores = Preguntas. — indica que no hay puntajes válidos para promediar.")
+    print("Rechazo: Evaluables + Errores = Preguntas fuera de base. — indica que no hay casos evaluables.")
+    print("El rechazo se calcula sin un juez adicional y no cambia las respuestas ni el contexto recuperado.")
     print("Retrieval excluye las preguntas con fuera_de_base=true, porque no tienen evidencia válida.")
     print("Generación y jueces incluyen todas las preguntas, también las que requieren abstenerse.")
     print("Retrieval compara frases de evidencia, normalizando espacios, mayúsculas y marcas Markdown simples.")
@@ -236,7 +251,7 @@ def mostrar_resumen(evaluaciones, valores_k):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Evalúa retrieval, generación, faithfulness, relevancia y correctitud con los tres buscadores.")
+    parser = argparse.ArgumentParser(description="Evalúa retrieval, generación, faithfulness, relevancia, correctitud y rechazo con los tres buscadores.")
     parser.add_argument("archivo", nargs="?", type=Path, default=Path("evals/dataset.jsonl"), help="Golden JSONL (default: evals/dataset.jsonl).")
     parser.add_argument("--collection", required=True, help="Colección a evaluar.")
     parser.add_argument("--provider", choices=["openai", "gemini", "nvidia"], help="Proveedor de generación; por defecto RAG.PROVIDER o LLM_PROVIDERS.")
