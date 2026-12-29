@@ -1,7 +1,7 @@
 """Evalúa retrieval y respuestas con los dos jueces, sin exportar archivos.
 
 Ejemplo desde la raíz:
-python -m src.evaluacion.evaluar_golden --collection nubbix_openai_sections
+python -m evals.runner --collection nubbix_openai_sections
 """
 
 import argparse
@@ -13,19 +13,20 @@ from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from src.busqueda.buscar_bm25 import buscar_bm25_preparado, preparar_bm25
-from src.busqueda.buscar_chroma import buscar_vectorial
-from src.busqueda.buscar_hibrida import combinar_resultados
-from src.config import AppConfig
-from src.datos.chroma_db import abrir_coleccion
-from src.errors import ErrorAplicacion
+from src.compartido.rutas import RAIZ
+from src.rag.busqueda.buscar_bm25 import buscar_bm25_preparado, preparar_bm25
+from src.rag.busqueda.buscar_chroma import buscar_vectorial
+from src.rag.busqueda.buscar_hibrida import combinar_resultados
+from src.compartido.config import AppConfig
+from src.compartido.datos.chroma_db import abrir_coleccion
+from src.compartido.errors import ErrorAplicacion
 from src.evaluacion.faithfulness import JuezFaithfulness, resumir_faithfulness
 from src.evaluacion.metricas_retrieval import metricas, resumir_metricas, validar_evidencia
 from src.evaluacion.relevancia_correctitud import (
     JuezRelevanciaCorrectitud, resumir_relevancia_correctitud,
 )
-from src.llm.generation import GeneradorRespuestas
-from src.llm.router import Router
+from src.rag.generation import GeneradorRespuestas
+from src.compartido.llm.router import Router
 
 
 # Las columnas se definen aquí; los cálculos quedan en los módulos de métricas.
@@ -236,7 +237,7 @@ def mostrar_resumen(evaluaciones, valores_k):
 
 def main():
     parser = argparse.ArgumentParser(description="Evalúa retrieval, generación, faithfulness, relevancia y correctitud con los tres buscadores.")
-    parser.add_argument("archivo", nargs="?", type=Path, default=Path("data/golden_nubbix.jsonl"), help="Golden JSONL (default: data/golden_nubbix.jsonl).")
+    parser.add_argument("archivo", nargs="?", type=Path, default=Path("evals/dataset.jsonl"), help="Golden JSONL (default: evals/dataset.jsonl).")
     parser.add_argument("--collection", required=True, help="Colección a evaluar.")
     parser.add_argument("--provider", choices=["openai", "gemini", "nvidia"], help="Proveedor de generación; por defecto el primero de LLM_PROVIDERS.")
     parser.add_argument("--judge-provider", choices=["openai", "gemini", "nvidia"], help="Proveedor de ambos jueces; por defecto el mismo elegido para generación.")
@@ -248,7 +249,7 @@ def main():
     valores_k = sorted(set(args.k))
     if min(valores_k) <= 0 or args.candidatos < max(valores_k) or args.rrf_constant < 1:
         parser.error("k debe ser positivo; candidatos debe ser al menos el mayor k; rrf-constant debe ser al menos 1.")
-    raiz = Path(__file__).resolve().parents[2]
+    raiz = RAIZ
     directorio = raiz / args.db_path
 
     try:

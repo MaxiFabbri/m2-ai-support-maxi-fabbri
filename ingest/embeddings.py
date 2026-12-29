@@ -16,10 +16,11 @@ from time import perf_counter
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from ingest.indice import guardar_indice_npz, siguiente_indice
-from src.datos.archivos_jsonl import cargar_chunks
-from src.datos.embeddings import preparar_generador_embeddings, validar_config_embedding
-from src.errors import ErrorAplicacion
+from src.compartido.rutas import RAIZ
+from src.compartido.datos.indice import guardar_indice_npz, siguiente_indice
+from src.compartido.datos.archivos_jsonl import cargar_chunks
+from src.compartido.datos.embeddings import preparar_generador_embeddings, validar_config_embedding
+from src.compartido.errors import ErrorAplicacion
 
 
 def generar_embeddings(chunks, generar_vectores, modelo, tamano_lote=16):
@@ -65,7 +66,7 @@ def generar_embeddings(chunks, generar_vectores, modelo, tamano_lote=16):
 
 def main():
     """Genera embeddings con el proveedor elegido y guarda solo el NPZ."""
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = RAIZ
     load_dotenv(raiz / ".env")
     parser = argparse.ArgumentParser(description="Genera embeddings de un JSONL de chunks con OpenAI o un modelo local.")
     parser.add_argument("archivo", type=Path, help="JSONL creado por el comando de chunking.")

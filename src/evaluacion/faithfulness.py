@@ -13,14 +13,15 @@ from time import perf_counter
 from dotenv import load_dotenv
 from pydantic import ValidationError
 
-from src.config import AppConfig
-from src.datos.archivos_jsonl import cargar_chunks
-from src.errors import ContratoInvalidoError, ErrorAplicacion
-from src.llm.call_handler import CallHandler
-from src.llm.generation import preparar_contexto
-from src.llm.prompt_yaml import cargar_prompt_yaml
-from src.llm.router import Router
-from src.schemas import FaithfulnessResponse
+from src.compartido.rutas import RAIZ
+from src.compartido.config import AppConfig
+from src.compartido.datos.archivos_jsonl import cargar_chunks
+from src.compartido.errors import ContratoInvalidoError, ErrorAplicacion
+from src.compartido.llm.call_handler import CallHandler
+from src.rag.generation import preparar_contexto
+from src.compartido.llm.prompt_yaml import cargar_prompt_yaml
+from src.compartido.llm.router import Router
+from src.compartido.schemas import FaithfulnessResponse
 
 
 def resumir_faithfulness(evaluaciones):
@@ -55,8 +56,8 @@ class JuezFaithfulness:
     def __init__(self, router, archivo_prompt=None):
         self.router = router
         self.llamadas = CallHandler(router.config)
-        raiz = Path(__file__).resolve().parents[2]
-        self.archivo_prompt = raiz / (archivo_prompt or "config/prompts/faithfulness_v1.yaml")
+        raiz = RAIZ
+        self.archivo_prompt = raiz / (archivo_prompt or "prompts/faithfulness_v1.yaml")
         datos = cargar_prompt_yaml(
             self.archivo_prompt, requiere_contexto=True,
             requiere_reglas=True, requiere_respuesta=True,
@@ -110,11 +111,11 @@ def main():
     parser.add_argument("respuesta", help="Texto generado que se evaluará.")
     parser.add_argument("archivo", type=Path, help="JSONL de ingesta con exactamente los chunks usados para generar la respuesta; se usan todos.")
     parser.add_argument("--provider", choices=["openai", "gemini", "nvidia"], help="Proveedor del juez; por defecto el primero de LLM_PROVIDERS.")
-    parser.add_argument("--prompt", type=Path, default=Path("config/prompts/faithfulness_v1.yaml"), help="Prompt YAML del juez relativo a la raíz del proyecto.")
+    parser.add_argument("--prompt", type=Path, default=Path("prompts/faithfulness_v1.yaml"), help="Prompt YAML del juez relativo a la raíz del proyecto.")
     args = parser.parse_args()
     if not args.respuesta.strip():
         parser.error("La respuesta a evaluar no puede estar vacía.")
-    raiz = Path(__file__).resolve().parents[2]
+    raiz = RAIZ
 
     try:
         chunks = cargar_chunks(raiz / args.archivo)

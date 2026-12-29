@@ -12,12 +12,13 @@ import numpy as np
 from dotenv import load_dotenv
 from openai import OpenAIError
 
+from src.compartido.rutas import RAIZ
 from ingest.embeddings import generar_embeddings
-from ingest.indice import cargar_indice, guardar_indice_npz, siguiente_indice
-from src.datos.archivos_jsonl import cargar_chunks
-from src.datos.chunks import validar_chunks
-from src.datos.embeddings import preparar_generador_embeddings, validar_config_embedding
-from src.errors import ErrorAplicacion
+from src.compartido.datos.indice import cargar_indice, guardar_indice_npz, siguiente_indice
+from src.compartido.datos.archivos_jsonl import cargar_chunks
+from src.compartido.datos.chunks import validar_chunks
+from src.compartido.datos.embeddings import preparar_generador_embeddings, validar_config_embedding
+from src.compartido.errors import ErrorAplicacion
 
 
 def actualizar_indice(archivo_anterior, archivo_chunks, tamano_lote=16):
@@ -118,7 +119,7 @@ def main():
     parser.add_argument("chunks", type=Path, help="JSONL con todos los chunks de cada documento a actualizar.")
     parser.add_argument("--batch-size", type=int, default=16, help="Chunks por lote, entre 1 y 32 (default: 16).")
     args = parser.parse_args()
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = RAIZ
     try:
         load_dotenv(raiz / ".env")
         actualizar_indice(raiz / args.indice, raiz / args.chunks, tamano_lote=args.batch_size)

@@ -9,10 +9,11 @@ from pathlib import Path
 
 from chromadb.errors import ChromaError
 
+from src.compartido.rutas import RAIZ
 from ingest.chunking import crear_chunks
 from ingest.ingest import cargar_metadatos_corpus
-from src.datos.chroma_db import abrir_coleccion
-from src.datos.chunks import calcular_hash, validar_chunks
+from src.compartido.datos.chroma_db import abrir_coleccion
+from src.compartido.datos.chunks import calcular_hash, validar_chunks
 
 
 def comparar_chunks(chunks, coleccion):
@@ -88,7 +89,7 @@ def main():
         parser.error("version debe ser un entero positivo.")
     if args.strategy == "fixed" and (args.chunk_size <= 0 or not 0 <= args.overlap < args.chunk_size):
         parser.error("Se requiere chunk-size > 0 y 0 <= overlap < chunk-size.")
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = RAIZ
     archivo = raiz / args.archivo
     doc = args.doc or archivo.stem
     source = f"{doc}.md"

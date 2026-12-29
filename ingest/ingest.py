@@ -5,11 +5,9 @@ import json
 from datetime import date
 from pathlib import Path
 
+from src.compartido.rutas import RAIZ
 from ingest.chunking import crear_chunks
-from src.datos.archivos_jsonl import guardar_jsonl
-
-
-RAIZ = Path(__file__).resolve().parents[1]
+from src.compartido.datos.archivos_jsonl import guardar_jsonl
 
 
 def cargar_corpus(carpeta):

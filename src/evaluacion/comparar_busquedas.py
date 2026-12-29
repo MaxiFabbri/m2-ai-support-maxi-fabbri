@@ -12,9 +12,10 @@ from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from openai import OpenAIError
 
-from src.busqueda.buscar_chroma import buscar_por_vector, generar_vector_pregunta
-from src.datos.chroma_db import abrir_coleccion
-from src.errors import ErrorAplicacion
+from src.compartido.rutas import RAIZ
+from src.rag.busqueda.buscar_chroma import buscar_por_vector, generar_vector_pregunta
+from src.compartido.datos.chroma_db import abrir_coleccion
+from src.compartido.errors import ErrorAplicacion
 
 
 def buscar_exacto(ids, vectores, vector, k=5):
@@ -82,7 +83,7 @@ def main():
     args = parser.parse_args()
     if not args.pregunta.strip() or args.k <= 0:
         parser.error("La pregunta debe tener contenido y k debe ser mayor que cero.")
-    raiz = Path(__file__).resolve().parents[2]
+    raiz = RAIZ
     directorio = raiz / args.db_path
 
     try:

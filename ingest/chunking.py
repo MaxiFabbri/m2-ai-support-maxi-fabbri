@@ -5,7 +5,7 @@ from pathlib import Path
 
 import tiktoken
 
-from src.datos.chunks import calcular_hash, validar_chunks
+from src.compartido.datos.chunks import calcular_hash, validar_chunks
 
 
 def leer_secciones(texto):

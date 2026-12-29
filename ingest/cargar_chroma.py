@@ -15,9 +15,10 @@ import chromadb
 import numpy as np
 from chromadb.errors import ChromaError
 
-from ingest.indice import cargar_indice
-from src.datos.chroma_db import abrir_coleccion
-from src.datos.embeddings import validar_config_embedding
+from src.compartido.rutas import RAIZ
+from src.compartido.datos.indice import cargar_indice
+from src.compartido.datos.chroma_db import abrir_coleccion
+from src.compartido.datos.embeddings import validar_config_embedding
 
 
 def cargar_en_chroma(archivo, directorio, nombre_coleccion, *, sincronizar=False):
@@ -153,7 +154,7 @@ def main():
     parser.add_argument("--sync", action="store_true", help="Sincroniza una colección existente con el NPZ completo y elimina los IDs ausentes del archivo.")
     parser.add_argument("--db-path", type=Path, default=Path("data/chroma"), help="Carpeta de la base (default: data/chroma).")
     args = parser.parse_args()
-    raiz = Path(__file__).resolve().parents[1]
+    raiz = RAIZ
     archivo = raiz / args.archivo
     directorio = raiz / args.db_path
     if archivo.suffix.lower() != ".npz":

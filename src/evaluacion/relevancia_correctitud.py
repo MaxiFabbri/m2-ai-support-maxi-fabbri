@@ -12,12 +12,13 @@ from time import perf_counter
 from dotenv import load_dotenv
 from pydantic import ValidationError
 
-from src.config import AppConfig
-from src.errors import ContratoInvalidoError, ErrorAplicacion
-from src.llm.call_handler import CallHandler
-from src.llm.prompt_yaml import cargar_prompt_yaml
-from src.llm.router import Router
-from src.schemas import RelevanciaCorrectitudResponse
+from src.compartido.rutas import RAIZ
+from src.compartido.config import AppConfig
+from src.compartido.errors import ContratoInvalidoError, ErrorAplicacion
+from src.compartido.llm.call_handler import CallHandler
+from src.compartido.llm.prompt_yaml import cargar_prompt_yaml
+from src.compartido.llm.router import Router
+from src.compartido.schemas import RelevanciaCorrectitudResponse
 
 
 def resumir_relevancia_correctitud(evaluaciones):
@@ -43,8 +44,8 @@ class JuezRelevanciaCorrectitud:
     def __init__(self, router, archivo_prompt=None):
         self.router = router
         self.llamadas = CallHandler(router.config)
-        raiz = Path(__file__).resolve().parents[2]
-        self.archivo_prompt = raiz / (archivo_prompt or "config/prompts/relevancia_correctitud_v1.yaml")
+        raiz = RAIZ
+        self.archivo_prompt = raiz / (archivo_prompt or "prompts/relevancia_correctitud_v1.yaml")
         datos = cargar_prompt_yaml(
             self.archivo_prompt, requiere_reglas=True,
             campos_requeridos=("consulta", "respuesta", "referencia"),
@@ -88,11 +89,11 @@ def main():
     parser.add_argument("respuesta", help="Respuesta generada que se evaluará.")
     parser.add_argument("referencia", help="Texto de referencia esperado para responder la pregunta.")
     parser.add_argument("--provider", choices=["openai", "gemini", "nvidia"], help="Proveedor del juez; por defecto el primero de LLM_PROVIDERS.")
-    parser.add_argument("--prompt", type=Path, default=Path("config/prompts/relevancia_correctitud_v1.yaml"), help="Prompt YAML relativo a la raíz del proyecto.")
+    parser.add_argument("--prompt", type=Path, default=Path("prompts/relevancia_correctitud_v1.yaml"), help="Prompt YAML relativo a la raíz del proyecto.")
     args = parser.parse_args()
     if any(not valor.strip() for valor in (args.pregunta, args.respuesta, args.referencia)):
         parser.error("La pregunta, la respuesta y la referencia deben tener contenido.")
-    raiz = Path(__file__).resolve().parents[2]
+    raiz = RAIZ
 
     try:
         load_dotenv(raiz / ".env")

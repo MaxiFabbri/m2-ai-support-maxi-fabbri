@@ -25,7 +25,7 @@ LLM_PRICES = [
 ]
 
 # Plantilla activa. Su YAML contiene el prompt y los parámetros de generación.
-PROMPT_FILE = "prompts/support_prompt_v4.yaml"
+PROMPT_FILE = "../prompts/support_prompt_v4.yaml"
 
 # Máximo total de llamadas por modelo ante fallos temporales o un contrato inválido.
 # Incluye la primera llamada: 3 permite hasta dos reintentos.
@@ -37,12 +37,12 @@ RETRY_MAX_SECONDS = 8.0
 
 # Alternativa de entrada si la moderación de OpenAI no se puede completar.
 INPUT_MODERATION_FALLBACK_PROVIDER = "gemini"
-INPUT_MODERATION_PROMPT_FILE = "prompts/input_moderation.yaml"
+INPUT_MODERATION_PROMPT_FILE = "../prompts/input_moderation.yaml"
 
 # Orden de evaluadores de salida. Ante fallos técnicos se prueba el siguiente.
 # Se omite cualquier candidato que sea el mismo modelo usado para soporte.
 OUTPUT_MODERATION_PROVIDERS = ["openai", "nvidia", "gemini"]
-OUTPUT_MODERATION_PROMPT_FILE = "prompts/output_moderation.yaml"
+OUTPUT_MODERATION_PROMPT_FILE = "../prompts/output_moderation.yaml"
 
 # Una entrada JSON por consulta, incluidas las que se rechazan.
 LOG_FILE = "../data/logs/queries.jsonl"
