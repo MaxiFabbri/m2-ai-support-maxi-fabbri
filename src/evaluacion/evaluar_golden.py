@@ -19,7 +19,7 @@ from src.rag.busqueda.buscar_chroma import buscar_vectorial
 from src.rag.busqueda.buscar_hibrida import combinar_resultados
 from src.compartido.config import AppConfig
 from src.compartido.datos.chroma_db import abrir_coleccion
-from src.compartido.errors import ErrorAplicacion
+from src.compartido.errors import ErrorAplicacion, MuestraInvalidaError
 from src.evaluacion.faithfulness import JuezFaithfulness, resumir_faithfulness
 from src.evaluacion.metricas_retrieval import metricas, resumir_metricas, validar_evidencia
 from src.evaluacion.metricas_rechazo import resumir_rechazo
@@ -104,9 +104,14 @@ def cargar_golden(archivo):
     return consultas
 
 
-def generar_y_evaluar(pregunta, chunks, referencia, generador, juez, juez_calidad):
-    """Genera una vez, conserva la abstención y aplica dos juicios independientes."""
+def generar_y_evaluar(pregunta, chunks, referencia, generador, juez, juez_calidad, *, muestra):
+    """Genera una vez e invalida la muestra si falla cualquiera de los jueces.
+
+    Faithfulness sin afirmaciones es una respuesta válida del juez y puede
+    conservar faithfulness=None sin interrumpir la evaluación.
+    """
     resultado = {
+        "estado": "invalida",
         "respuesta": None, "abstencion": None, "faithfulness": None,
         "afirmaciones": [], "motivo": None,
         "relevancia": None, "correctitud": None,
@@ -123,13 +128,18 @@ def generar_y_evaluar(pregunta, chunks, referencia, generador, juez, juez_calida
 
     try:
         resultado.update(juez.evaluar(chunks, resultado["respuesta"]))
-    except ErrorAplicacion as error:
-        resultado["error_faithfulness"] = f"Juez de faithfulness: {error}"
+    except Exception as error:
+        motivo = str(error) if isinstance(error, ErrorAplicacion) else f"Error inesperado ({type(error).__name__})."
+        resultado["error_faithfulness"] = f"Juez de faithfulness: {motivo}"
+        raise MuestraInvalidaError({**muestra, **resultado}, "faithfulness", motivo) from error
 
     try:
         resultado.update(juez_calidad.evaluar(pregunta, resultado["respuesta"], referencia))
-    except ErrorAplicacion as error:
-        resultado["error_relevancia_correctitud"] = f"Juez de relevancia/correctitud: {error}"
+    except Exception as error:
+        motivo = str(error) if isinstance(error, ErrorAplicacion) else f"Error inesperado ({type(error).__name__})."
+        resultado["error_relevancia_correctitud"] = f"Juez de relevancia/correctitud: {motivo}"
+        raise MuestraInvalidaError({**muestra, **resultado}, "relevancia/correctitud", motivo) from error
+    resultado["estado"] = "valida"
     return resultado
 
 
@@ -144,6 +154,7 @@ def evaluar_golden(
     Cada combinación de pregunta, buscador y k genera una sola respuesta.
     Faithfulness recibe sus chunks; relevancia/correctitud recibe la pregunta
     y la referencia del golden. Los dos jueces usan la misma respuesta, sin caché.
+    Un fallo de juez invalida la muestra e interrumpe toda la corrida.
     """
     if not consultas:
         raise ValueError("El golden no contiene consultas para evaluar.")
@@ -174,14 +185,18 @@ def evaluar_golden(
                     if not consulta["fuera_de_base"] else {}
                 )
                 print(f"  {nombre} | k={k}: generación y evaluación con los dos jueces")
-                evaluaciones.append({
+                muestra = {
                     "id": consulta["id"], "pregunta": pregunta,
                     "tipo": consulta["tipo"], "buscador": nombre, "k": k,
                     "fuera_de_base": consulta["fuera_de_base"],
                     "ids_recuperados": [chunk["id"] for chunk in contexto],
                     **puntajes_retrieval,
-                    **generar_y_evaluar(pregunta, contexto, referencia, generador, juez, juez_calidad),
-                })
+                }
+                resultado = generar_y_evaluar(
+                    pregunta, contexto, referencia, generador, juez, juez_calidad,
+                    muestra=muestra,
+                )
+                evaluaciones.append({**muestra, **resultado})
     return evaluaciones
 
 
@@ -231,6 +246,7 @@ def mostrar_resumen(evaluaciones, valores_k):
         for _, titulo, _, descripcion in indicadores:
             print(f"    {titulo}: {descripcion}")
     print("Faithfulness: Evaluables + No evaluables + Errores = Preguntas.")
+    print("Modo estricto: los fallos de un juez invalidan la muestra e interrumpen la corrida sin resumen final.")
     print("Relevancia/correctitud: Evaluables + Errores = Preguntas. — indica que no hay puntajes válidos para promediar.")
     print("Rechazo: Evaluables + Errores = Preguntas fuera de base. — indica que no hay casos evaluables.")
     print("El rechazo se calcula sin un juez adicional y no cambia las respuestas ni el contexto recuperado.")
@@ -286,6 +302,7 @@ def main():
         juez = JuezFaithfulness(router_juez)
         juez_calidad = JuezRelevanciaCorrectitud(router_calidad)
         print(f"Evaluando el golden con la colección {coleccion.name}...")
+        print(f"Modo estricto | Timeout de chat: {config.llm_timeout_seconds:g} s por solicitud | Máximo de intentos: {config.max_intentos}")
         evaluaciones = evaluar_golden(
             consultas, coleccion, valores_k=valores_k,
             candidatos=candidatos, constante=constante,
@@ -311,6 +328,11 @@ def main():
             print(f"{etiqueta}: {proveedor} | Modelo: {modelo}")
             print(f"Prompt: {componente.archivo_prompt.name} | Versión: {componente.version}")
         mostrar_resumen(evaluaciones, valores_k)
+    except MuestraInvalidaError as error:
+        parser.exit(
+            1, f"\n=== EVALUACIÓN INTERRUMPIDA ===\n{error}\n"
+            "Corrida INCOMPLETA: no se presenta un resumen final.\n",
+        )
     except OpenAIError as error:
         parser.exit(1, f"OpenAI no pudo generar un embedding ({type(error).__name__}). Revisá clave, acceso al modelo y conexión.\n")
     except (ChromaError, OSError, ValueError, TypeError, RuntimeError, ErrorAplicacion) as error:

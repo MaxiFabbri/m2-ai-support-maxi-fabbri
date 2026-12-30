@@ -62,3 +62,14 @@ class TiempoEsperaAgotadoError(ErrorAplicacion):
     """El proveedor no respondió dentro del tiempo permitido."""
 
     status_code = 504
+
+
+class MuestraInvalidaError(ErrorAplicacion):
+    """Interrumpe la evaluación cuando falla uno de los jueces requeridos."""
+
+    def __init__(self, muestra, juez, motivo):
+        self.muestra = {**muestra, "estado": "invalida", "juez": juez, "motivo": motivo}
+        super().__init__(
+            f"Muestra INVÁLIDA: {muestra['id']} | {muestra['buscador']} | k={muestra['k']}\n"
+            f"Juez: {juez}\nMotivo: {motivo}"
+        )

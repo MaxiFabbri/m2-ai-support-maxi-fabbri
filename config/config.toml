@@ -38,6 +38,8 @@ PROMPT_FILE = "../prompts/support_prompt_v4.yaml"
 # Máximo total de llamadas por modelo ante fallos temporales o un contrato inválido.
 # Incluye la primera llamada: 3 permite hasta dos reintentos.
 MAX_INTENTOS = 3
+# Timeout de cada solicitud de chat, en segundos; los reintentos son aparte.
+LLM_TIMEOUT_SECONDS = 60.0
 # Backoff exponencial + aleatorio de 0 a 1 segundo, con tope configurable.
 # Retry-After tiene prioridad cuando el proveedor indica cuánto esperar.
 RETRY_BASE_SECONDS = 1.0

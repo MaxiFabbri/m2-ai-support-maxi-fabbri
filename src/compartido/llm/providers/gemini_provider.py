@@ -41,7 +41,11 @@ class GeminiProvider(Provider):
         api_key = self.leer_variable_entorno("GEMINI_API_KEY")
         self.model = self.model_override or self.leer_variable_entorno("GEMINI_MODEL_ID")
         # attempts=1 desactiva los reintentos internos del SDK.
-        http_options = types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1))
+        opciones = {}
+        if self.timeout_seconds is not None:
+            # El SDK de Gemini recibe el timeout en milisegundos.
+            opciones["timeout"] = max(1, round(self.timeout_seconds * 1000))
+        http_options = types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1), **opciones)
         return genai.Client(api_key=api_key, http_options=http_options)
 
     def _consultar_api(self, messages: list[dict[str, str]], parameters: dict):

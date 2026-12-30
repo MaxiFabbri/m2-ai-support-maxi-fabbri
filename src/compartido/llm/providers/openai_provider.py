@@ -15,7 +15,10 @@ class OpenAIProvider(Provider):
 
     def _crear_cliente(self, max_retries=0):
         api_key = self.leer_variable_entorno("OPENAI_API_KEY")
-        return OpenAI(api_key=api_key, max_retries=max_retries)
+        opciones = {}
+        if self.timeout_seconds is not None:
+            opciones["timeout"] = self.timeout_seconds
+        return OpenAI(api_key=api_key, max_retries=max_retries, **opciones)
 
     def _consultar_api(self, messages: list[dict[str, str]], parameters: dict):
         self.model = self.model_override or self.leer_variable_entorno("OPENAI_MODEL_ID")

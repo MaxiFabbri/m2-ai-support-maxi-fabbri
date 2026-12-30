@@ -68,6 +68,12 @@ class AppConfig:
         self.max_intentos = settings.get("MAX_INTENTOS", 3)
         if type(self.max_intentos) is not int or self.max_intentos < 1:
             raise ValueError("MAX_INTENTOS debe ser un entero mayor que cero en config.toml.")
+        self.llm_timeout_seconds = settings.get("LLM_TIMEOUT_SECONDS", 60.0)
+        if (
+            type(self.llm_timeout_seconds) not in (int, float)
+            or not isfinite(self.llm_timeout_seconds) or self.llm_timeout_seconds <= 0
+        ):
+            raise ValueError("LLM_TIMEOUT_SECONDS debe ser un número finito mayor que cero en config.toml.")
         self.retry_base_seconds = settings.get("RETRY_BASE_SECONDS", 1.0)
         self.retry_max_seconds = settings.get("RETRY_MAX_SECONDS", 8.0)
         validate_retry_delays(self.retry_base_seconds, self.retry_max_seconds)

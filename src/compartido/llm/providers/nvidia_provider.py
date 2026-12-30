@@ -17,7 +17,10 @@ class NvidiaProvider(Provider):
         api_key = self.leer_variable_entorno("NVIDIA_API_KEY")
         self.model = self.model_override or self.leer_variable_entorno("NVIDIA_MODEL_ID")
         base_url = self.leer_variable_entorno("NVIDIA_BASE_URL")
-        return OpenAI(api_key=api_key, base_url=base_url, max_retries=0)
+        opciones = {}
+        if self.timeout_seconds is not None:
+            opciones["timeout"] = self.timeout_seconds
+        return OpenAI(api_key=api_key, base_url=base_url, max_retries=0, **opciones)
 
     def _consultar_api(self, messages: list[dict[str, str]], parameters: dict):
         with self._crear_cliente() as client:

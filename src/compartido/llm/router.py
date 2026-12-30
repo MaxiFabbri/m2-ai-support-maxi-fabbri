@@ -30,9 +30,9 @@ class Router:
 
     def _crear_adaptadores(self) -> dict:
         return {
-            "gemini": GeminiProvider(),
-            "openai": OpenAIProvider(),
-            "nvidia": NvidiaProvider(),
+            "gemini": GeminiProvider(timeout_seconds=self.config.llm_timeout_seconds),
+            "openai": OpenAIProvider(timeout_seconds=self.config.llm_timeout_seconds),
+            "nvidia": NvidiaProvider(timeout_seconds=self.config.llm_timeout_seconds),
         }
 
     def _validar_proveedor(self) -> None:
