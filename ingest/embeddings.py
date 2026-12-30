@@ -64,8 +64,10 @@ def generar_embeddings(chunks, generar_vectores, modelo, tamano_lote=16):
     return resultado
 
 
-def crear_indice(archivo, proveedor=None, modelo=None, max_seq_length=None, tamano_lote=16):
-    """Genera embeddings de un JSONL, guarda el NPZ y devuelve su ruta."""
+def crear_indice(archivo, proveedor=None, modelo=None, max_seq_length=None, tamano_lote=16, *, metricas=None):
+    """Guarda el NPZ y devuelve su ruta; opcionalmente completa métricas."""
+    if metricas is None:
+        metricas = {}
     raiz = RAIZ
     load_dotenv(raiz / ".env")
     if type(tamano_lote) is not int or not 1 <= tamano_lote <= 32:
@@ -92,6 +94,15 @@ def crear_indice(archivo, proveedor=None, modelo=None, max_seq_length=None, tama
         config_embedding.update({"max_seq_length": max_seq_length, "normalize_embeddings": True})
     modelo = modelo.strip()
     validar_config_embedding(modelo, config_embedding)
+    tarifa = None
+    if nombre_proveedor == "openai":
+        tarifa = next((precio["usd_per_million_tokens"]
+                       for precio in configuracion.get("EMBEDDING_PRICES", [])
+                       if precio["model"] == modelo), None)
+        if tarifa is not None and (
+            type(tarifa) not in (int, float) or not math.isfinite(tarifa) or tarifa < 0
+        ):
+            raise ValueError("La tarifa de embeddings debe ser un número finito mayor o igual a cero.")
 
     # Cada modelo y ventana local tiene sus propios archivos para comparar.
     nombre_modelo = re.sub(r"[^A-Za-z0-9._-]+", "_", modelo.rsplit("/", 1)[-1])
@@ -102,10 +113,13 @@ def crear_indice(archivo, proveedor=None, modelo=None, max_seq_length=None, tama
 
     chunks = cargar_chunks(entrada)
     print(f"Proveedor: {nombre_proveedor} | Modelo: {modelo} | Chunks: {len(chunks)}")
-    print(f"NPZ de salida: {salida_npz}")
-    generar_vectores = preparar_generador_embeddings(modelo, config_embedding, [chunk["text"] for chunk in chunks])
-    if nombre_proveedor == "local":
-        print("El NPZ conserva el texto completo, aunque el vector represente solo el inicio si se trunca.")
+    inicio = perf_counter()
+    generar_vectores = preparar_generador_embeddings(
+        modelo, config_embedding, [chunk["text"] for chunk in chunks], metricas=metricas,
+    )
+    segundos_preparacion = perf_counter() - inicio
+    posiciones = metricas.pop("posiciones_truncadas")
+    metricas["ids_truncados"] = [chunks[i]["id"] for i in posiciones]
 
     # El tiempo mide la generación, sin incluir la carga/descarga del modelo.
     inicio = perf_counter()
@@ -116,7 +130,30 @@ def crear_indice(archivo, proveedor=None, modelo=None, max_seq_length=None, tama
     print(f"{len(resultado)} vectores de {len(resultado[0]['embedding'])} dimensiones | Generación: {segundos:.2f} s")
     if nombre_proveedor == "local":
         print("Costo por llamada a API: 0 (ejecución local).")
+    inicio = perf_counter()
     guardar_indice_npz(resultado, salida_npz)
+    segundos_guardado = perf_counter() - inicio
+    tokens_api = metricas["tokens_api"]
+    costo = 0.0 if nombre_proveedor == "local" else (
+        round(tokens_api * tarifa / 1_000_000, 12)
+        if tokens_api is not None and tarifa is not None else None
+    )
+    metricas.update(
+        proveedor=nombre_proveedor,
+        modelo=modelo,
+        configuracion=config_embedding,
+        tamano_lote=tamano_lote,
+        vectores=len(resultado),
+        dimensiones=len(resultado[0]["embedding"]),
+        tarifa_usd_por_millon_tokens=tarifa,
+        costo_api_usd_estimado=costo,
+        # El costo se basa en las respuestas recibidas, no en la factura del proveedor.
+        tiempos_segundos={
+            "preparacion_modelo": round(segundos_preparacion, 4),
+            "generacion_vectores": round(segundos, 4),
+            "guardado_npz": round(segundos_guardado, 4),
+        },
+    )
     return salida_npz
 
 

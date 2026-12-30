@@ -9,6 +9,14 @@ EMBEDDING_PROVIDER = "openai"
 # Ventana del modelo local; --max-seq-length permite cambiarla por comando.
 LOCAL_EMBEDDING_MAX_SEQ_LENGTH = 128
 
+# USD por millón de tokens de entrada; solicitudes normales, no Batch API.
+# Fuente: https://developers.openai.com/api/docs/models/text-embedding-3-small
+# Fuente: https://developers.openai.com/api/docs/models/text-embedding-3-large
+EMBEDDING_PRICES = [
+    { model = "text-embedding-3-small", usd_per_million_tokens = 0.02 },
+    { model = "text-embedding-3-large", usd_per_million_tokens = 0.13 },
+]
+
 # USD por UN token, separados por proveedor y modelo (no por millón).
 # Tarifas estándar de referencia verificadas el 2026-12-04:
 # https://developers.openai.com/api/docs/models/gpt-4.1-mini

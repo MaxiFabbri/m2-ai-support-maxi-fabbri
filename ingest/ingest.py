@@ -54,7 +54,9 @@ def procesar_corpus(carpeta, strategy, chunk_size=120, overlap=30):
         raise ValueError("La estrategia debe ser sections o fixed.")
     if strategy == "fixed" and (chunk_size <= 0 or not 0 <= overlap < chunk_size):
         raise ValueError("Se requiere chunk-size > 0 y 0 <= overlap < chunk-size.")
-    print(f"Corpus: {carpeta} | Estrategia: {strategy} | Chunk-size: {chunk_size} | Overlap: {overlap}")
+    print(f"Corpus: {carpeta} | Estrategia: {strategy}")
+    if strategy == "fixed":
+        print(f"Chunk-size: {chunk_size} tokens | Overlap: {overlap} tokens (cl100k_base)")
     if strategy == "sections":
         nombre = "nubbix_sections"
     else:
@@ -68,7 +70,6 @@ def procesar_corpus(carpeta, strategy, chunk_size=120, overlap=30):
         if documento["source"] not in metadatos_corpus:
             raise ValueError(f"Faltan los metadatos de {documento['source']} en data/corpus_metadata.json.")
         metadatos_documento = metadatos_corpus[documento["source"]]
-        print(f"Procesando {documento['source']} ({len(documento['text'])} caracteres)...")
         partes = crear_chunks(
             documento["text"], documento["source"], strategy, chunk_size, overlap,
             version=metadatos_documento["version"],

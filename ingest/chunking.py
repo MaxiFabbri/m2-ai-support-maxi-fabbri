@@ -62,7 +62,6 @@ def ventanas_fijas(texto, tamano, solapamiento, codificador):
 
     tokens = codificador.encode(texto, disallowed_special=())
     inicio = 0
-    print(f"Tokenizando fijos {len(tokens)} tokens en ventanas de {tamano} con solapamiento {solapamiento}.")
     while inicio < len(tokens):
         fin = min(inicio + tamano, len(tokens))
         # Un token puede contener solo parte de un carácter (acentos, emojis).
@@ -93,7 +92,6 @@ def ventanas_fijas(texto, tamano, solapamiento, codificador):
 
 def crear_chunks(texto, source, strategy, chunk_size=120, overlap=30, *, version, vigente_desde):
     """Copia en cada chunk la versión y vigencia recibidas del documento."""
-    print(f"Creando chunks para {source} con estrategia {strategy}.")
     if strategy not in {"sections", "fixed"}:
         raise ValueError("La estrategia debe ser sections o fixed.")
 
