@@ -1,3 +1,0 @@
-# Dependencias principales más embeddings y re-ranking locales opcionales.
--r requirements.txt
-sentence-transformers

@@ -1,4 +1,4 @@
-# Dependencias principales: ingesta, búsqueda, generación y evaluaciones.
+# Dependencias del proyecto: ingesta, modelos locales, búsqueda, generación y evaluaciones.
 tiktoken==0.14.0
 openai==3.68.0
 google-genai==2.34.0
@@ -9,3 +9,4 @@ numpy==2.5.5
 scikit-learn==1.10.0
 matplotlib>=3.10,<4
 chromadb==1.5.9
+sentence-transformers

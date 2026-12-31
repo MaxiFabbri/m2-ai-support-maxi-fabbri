@@ -76,7 +76,7 @@ def main():
             print("\nMetadatos:")
             print(json.dumps(chunk["metadatos"], ensure_ascii=False, indent=2))
     except ImportError:
-        parser.exit(1, "Falta una dependencia local. Ejecutá: python -m pip install -r requirements-local.txt\n")
+        parser.exit(1, "Falta una dependencia local. Ejecutá: python -m pip install -r requirements.txt\n")
     except OpenAIError as error:
         parser.exit(1, f"OpenAI no pudo generar el embedding de la pregunta ({type(error).__name__}). Revisá clave, acceso al modelo y conexión.\n")
     except (ChromaError, OSError, ValueError, TypeError, RuntimeError, ErrorAplicacion) as error:

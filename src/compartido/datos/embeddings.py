@@ -76,7 +76,7 @@ def preparar_generador_embeddings(modelo, configuracion, textos, *, metricas=Non
         except ImportError as error:
             raise ErrorAplicacion(
                 "Para usar el modelo local, instalá sus dependencias: "
-                "python -m pip install -r requirements-local.txt"
+                "python -m pip install -r requirements.txt"
             ) from error
         largos = proveedor.contar_tokens(textos)
         generar_vectores = proveedor.embed

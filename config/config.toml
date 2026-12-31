@@ -3,7 +3,7 @@ LLM_PROVIDERS = ["gemini", "nvidia", "openai"]
 
 EMBEDDING_PROVIDER = "openai"
 
-LOCAL_EMBEDDING_MAX_SEQ_LENGTH = 128
+LOCAL_EMBEDDING_MAX_SEQ_LENGTH = 256
 
 # USD por millón de tokens de entrada; solicitudes normales, no Batch API.
 # Fuente: https://developers.openai.com/api/docs/models/text-embedding-3-small
