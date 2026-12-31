@@ -41,7 +41,7 @@ LOG_FILE = "../data/logs/queries.jsonl"
 # Valores de la CLI RAG. Los parámetros del comando tienen prioridad.
 [RAG]
 BUSCADOR = "hibrida" # hibrida, vectorial o bm25
-COLECCION = "nubbix_openai_sections"
+COLECCION = "nubbix_sections_openai_text-embedding-3-small"
 TOP_K = 5
 CANDIDATOS = 20
 RRF_CONSTANT = 60

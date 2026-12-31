@@ -137,3 +137,55 @@ identifica el documento.
 
 La estrategia y el modelo finales se elegirán comparando la calidad de recuperación
 y respuesta con el mismo dataset y `top_k`.
+
+## CLI: búsqueda y respuesta
+
+El uso habitual consiste en enviar **solo la pregunta**. La CLI toma la
+configuración de `[RAG]` en `config/config.toml`, busca en Chroma y genera
+una respuesta JSON con citas, aplicando los controles de entrada y salida.
+
+Desde la raíz, con el entorno virtual y las credenciales de chat y moderación
+configuradas en `.env`:
+
+```powershell
+python -m src.rag "¿Cómo activo MFA?"
+```
+
+Desde la configuración se eligen la colección, el buscador, la cantidad de chunks,
+el proveedor y modelo de chat, y el prompt YAML. Para búsqueda vectorial o híbrida,
+los embeddings de la pregunta usan el modelo y la ventana guardados en la colección.
+
+Si se elige búsqueda híbrida, se combinan BM25 y vectorial mediante **RRF**:
+cada chunk suma `1 / (constante + posición)` por ranking, y se toman los `TOP_K`
+con mayor suma. La primera posición es 1.
+
+La salida incluye `respuesta`, `citas`, `abstencion` y `configuracion` con las
+opciones utilizadas. Ejemplo ilustrativo de los campos de respuesta:
+
+```json
+{
+  "respuesta": "Activá MFA con Google Authenticator o 1Password en tus cuentas corporativas. [id:it_manual#3]",
+  "citas": ["it_manual#3"],
+  "abstencion": false
+}
+```
+
+Cuando no hay respaldo suficiente, la respuesta prevista es la frase de abstención
+del YAML, con `abstencion: true` y sin citas.
+
+### Configuración definitiva — pendiente de evals
+
+Las evals permiten probar alternativas mediante parámetros, sin cambiar la
+configuración de uso habitual. Al terminarlas, se completará esta tabla con los
+valores elegidos y sus motivos, y se guardarán en `[RAG]` de `config/config.toml`
+y en el YAML de generación. Desde entonces, la CLI los usará automáticamente
+al recibir solo la pregunta. Los valores actuales son provisionales.
+
+| Decisión | Valor elegido | Justificación y resultado de evals |
+| --- | --- | --- |
+| Colección: estrategia, embeddings y ventana (`COLECCION`) | Pendiente | Pendiente |
+| Método de búsqueda (`BUSCADOR`) | Pendiente | Pendiente |
+| Chunks de contexto (`TOP_K`) | Pendiente | Pendiente |
+| Candidatos y constante RRF (`CANDIDATOS`, `RRF_CONSTANT`) | Pendiente | Pendiente |
+| Proveedor y modelo de chat (`PROVIDER`, `MODEL`) | Pendiente | Pendiente |
+| Prompt y parámetros de generación (`PROMPT_FILE` y YAML) | Pendiente | Pendiente |
